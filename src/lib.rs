@@ -9,7 +9,6 @@
 extern crate log;
 
 mod error;
-mod layout;
 mod proto;
 mod suid;
 pub mod util;
@@ -18,7 +17,6 @@ pub mod util;
 pub(crate) mod testkit;
 
 pub use error::Error;
-pub use layout::{DeserializeWith, Layout};
 pub use proto::*;
 
 #[cfg(feature = "derive")]

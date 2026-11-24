@@ -120,7 +120,7 @@ check "with without signature" \
     'requires an explicit `#[java(signature = "...")]`' '
 #[derive(JavaSerialize)]
 #[java(class = "com.example.A", serial_version_uid = 1)]
-struct A { #[java(with = "MyLayout")] x: Vec<String> }
+struct A { #[java(with = "Adapter")] x: Vec<String> }
 '
 
 check "with a malformed path" \
@@ -165,7 +165,7 @@ check "deserialize nullable primitive" \
 struct A { value: Option<i32> }
 '
 
-check "deserialize layout" \
+check "deserialize with" \
     'does not support `with`' '
 #[derive(JavaDeserialize)]
 #[java(class = "A", serial_version_uid = 1)]

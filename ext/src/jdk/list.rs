@@ -2,7 +2,7 @@ use super::misc::{read_boxed, write_boxed};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
     Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaReadable, JavaSerializable, JavaWriteable, Layout, ObjectReader, ObjectWriter, Reader,
+    JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::{fmt, io};
 
@@ -21,9 +21,9 @@ impl<T> From<Vec<T>> for LinkedListOwned<T> {
     }
 }
 
-impl<T> From<LinkedListOwned<T>> for Vec<T> {
-    fn from(val: LinkedListOwned<T>) -> Self {
-        val.0
+impl<T> Into<Vec<T>> for LinkedListOwned<T> {
+    fn into(self) -> Vec<T> {
+        self.0
     }
 }
 
@@ -137,9 +137,28 @@ where
     }
 }
 
+impl<'a, T> From<&'a Vec<T>> for LinkedList<'a, T> {
+    fn from(value: &'a Vec<T>) -> Self {
+        Self::from(value.as_slice())
+    }
+}
+
 impl<'a, T> From<&'a [T]> for LinkedList<'a, T> {
     fn from(value: &'a [T]) -> Self {
         Self(value)
+    }
+}
+
+impl<'a, T> Into<Vec<T>> for LinkedList<'a, T>
+where
+    T: Clone,
+{
+    fn into(self) -> Vec<T> {
+        let mut v = Vec::with_capacity(self.0.len());
+        for next in self.0 {
+            v.push(Clone::clone(next));
+        }
+        v
     }
 }
 
@@ -167,15 +186,6 @@ where
         }
 
         Ok(())
-    }
-}
-
-impl<'a, T> Layout<'a> for LinkedList<'a, T> {
-    type Input = Vec<T>;
-    type Output = LinkedList<'a, T>;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        LinkedList(input)
     }
 }
 
@@ -221,9 +231,9 @@ impl<T> From<Vec<T>> for ArrayListOwned<T> {
     }
 }
 
-impl<T> From<ArrayListOwned<T>> for Vec<T> {
-    fn from(val: ArrayListOwned<T>) -> Self {
-        val.0
+impl<T> Into<Vec<T>> for ArrayListOwned<T> {
+    fn into(self) -> Vec<T> {
+        self.0
     }
 }
 
@@ -329,6 +339,25 @@ impl<'a, T> From<&'a [T]> for ArrayList<'a, T> {
     }
 }
 
+impl<'a, T> Into<&'a [T]> for ArrayList<'a, T> {
+    fn into(self) -> &'a [T] {
+        self.0
+    }
+}
+
+impl<'a, T> Into<Vec<T>> for ArrayList<'a, T>
+where
+    T: Clone,
+{
+    fn into(self) -> Vec<T> {
+        let mut v = Vec::with_capacity(self.0.len());
+        for next in self.0 {
+            v.push(Clone::clone(next));
+        }
+        v
+    }
+}
+
 impl<'a, T> JavaObject for ArrayList<'a, T> {
     fn class() -> Class {
         Clone::clone(&CLASS_OF_ARRAY_LIST)
@@ -354,15 +383,6 @@ where
         }
 
         Ok(())
-    }
-}
-
-impl<'a, T> Layout<'a> for ArrayList<'a, T> {
-    type Input = Vec<T>;
-    type Output = ArrayList<'a, T>;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        ArrayList(input)
     }
 }
 

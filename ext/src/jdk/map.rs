@@ -1,7 +1,7 @@
 use super::misc::write_boxed;
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, Layout, ObjectWriter,
+    Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
 };
 use std::collections::HashMap as StdHashMap;
 use std::hash::Hash;
@@ -284,19 +284,6 @@ where
     }
 }
 
-impl<'a, K, V> Layout<'a> for HashMap<'a, K, V>
-where
-    K: JavaWriteable + Eq + Hash + 'a,
-    V: JavaWriteable,
-{
-    type Input = StdHashMap<K, V>;
-    type Output = HashMap<'a, K, V>;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        HashMap::builder(input).build()
-    }
-}
-
 #[inline]
 fn table_size_for(capacity: usize) -> usize {
     let cap = capacity as i32;
@@ -338,7 +325,7 @@ mod tests {
             let empty = StdHashMap::<String, String>::new();
 
             let expect = { tkser("java.util.HashMap", &[], "{}")? };
-            let actual = HashMap::layout(&empty).to_bytes()?;
+            let actual = HashMap::from(&empty).to_bytes()?;
             assert_eq!(expect, actual);
         }
 

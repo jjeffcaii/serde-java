@@ -57,7 +57,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         if a.with.is_some() {
             return Err(syn::Error::new(
                 f.span(),
-                "JavaDeserialize does not support `with` / Layout adapters",
+                "JavaDeserialize does not support `with` adapters",
             ));
         }
         fn owned(t: &Type) -> bool {

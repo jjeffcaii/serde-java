@@ -1,15 +1,8 @@
-# Derive with custom `serde_java::Layout`
+# Derive with a custom adapter
 
-## Goals
-
-1. add an attribute `with`, eg: `#[java(signature="Ljava/util/List;",with="serde_java_ext::java::util::ArrayList")]`
-2. `with` must implements `Layout` trait
-3. if `with="some_module::SomeLayout"` is specified, you should serialize field with
-   `some_module::SomeLayout::layout(&origin_field).write_to(w)`
-
-## APIs Design
-
-Here are some Demo APIs, the `ArrayList` has been implemented in `ext`, see from `list.rs`:
+The `with` attribute names a type that implements `From<&T>` and `JavaWriteable`. The explicit
+`signature` gives the declared Java field type. For `Option<T>`, the macro converts the borrowed
+inner value for `Some` and writes Java null for `None`.
 
 ```rust
 
@@ -49,7 +42,10 @@ impl JavaObject for ListDemo {
 impl JavaSerializable for ListDemo {
     fn write_fields(&self, w: &mut ObjectWriter<&mut dyn Write>) -> io::Result<()> {
         self.id.write_to(w)?;
-        serde_java_ext::ArrayList::layout(&self.names).write_to(w)?;
+        JavaWriteable::write_to(
+            &serde_java_ext::ArrayList::from(&self.names),
+            w,
+        )?;
         Ok(())
     }
 }

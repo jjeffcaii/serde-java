@@ -1,7 +1,7 @@
 use super::boolean::Boolean;
 use super::character::Character;
 use super::number::{Byte, Double, Float, Integer, Long, Short};
-use serde_java::{JavaReadable, JavaWriteable, Layout, ObjectReader, ObjectWriter, Reader};
+use serde_java::{JavaReadable, JavaWriteable, ObjectReader, ObjectWriter, Reader};
 use std::any::Any;
 use std::io;
 
@@ -13,40 +13,40 @@ pub(crate) fn write_boxed<T: 'static + JavaWriteable>(
     t: &T,
 ) -> io::Result<()> {
     if let Some(i) = (t as &dyn Any).downcast_ref::<bool>() {
-        return Boolean::layout(i).write_to(w);
+        return Boolean::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<char>() {
-        return Character::layout(i).write_to(w);
+        return Character::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<i8>() {
-        return Byte::layout(i).write_to(w);
+        return Byte::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<i16>() {
-        return Short::layout(i).write_to(w);
+        return Short::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<i32>() {
-        return Integer::layout(i).write_to(w);
+        return Integer::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<i64>() {
-        return Long::layout(i).write_to(w);
+        return Long::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<u8>() {
-        return Byte::layout(&(*i as i8)).write_to(w);
+        return Byte::from(&(*i as i8)).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<u16>() {
-        return Short::layout(&(*i as i16)).write_to(w);
+        return Short::from(&(*i as i16)).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<u32>() {
-        return Integer::layout(&(*i as i32)).write_to(w);
+        return Integer::from(&(*i as i32)).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<u64>() {
-        return Long::layout(&(*i as i64)).write_to(w);
+        return Long::from(&(*i as i64)).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<f32>() {
-        return Float::layout(i).write_to(w);
+        return Float::from(i).write_to(w);
     }
     if let Some(i) = (t as &dyn Any).downcast_ref::<f64>() {
-        return Double::layout(i).write_to(w);
+        return Double::from(i).write_to(w);
     }
 
     t.write_to(w)
@@ -66,7 +66,8 @@ where
         ($ty:ty, $wrapper:ty, $inner:ty) => {
             if let Some(slot) = slot.downcast_mut::<Option<$ty>>() {
                 let wrapped = Reader::<$wrapper>::read(r)?;
-                *slot = Some(<$inner>::from(wrapped) as $ty);
+                let inner: $inner = wrapped.into();
+                *slot = Some(inner as $ty);
                 return Ok(value.unwrap());
             }
         };

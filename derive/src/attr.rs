@@ -10,8 +10,8 @@ pub struct FieldAttr {
     pub rename: Option<String>,
     pub skip: bool,
     pub signature: Option<String>,
-    /// Set by `#[java(with = "...")]`: a type implementing `serde_java::Layout`
-    /// that takes over the value side of this field.
+    /// Set by `#[java(with = "...")]`: a type that converts the borrowed field
+    /// with `From` and implements `JavaWriteable`.
     pub with: Option<Path>,
 }
 

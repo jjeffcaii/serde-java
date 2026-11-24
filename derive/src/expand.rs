@@ -19,15 +19,12 @@ struct Resolved {
 enum FieldSer {
     /// Straight through the Rust -> Java mapping table.
     Mapped(JavaTy),
-    /// Through `#[java(with = "...")]`'s `Layout` impl. `is_option` means the field's Rust
-    /// type is `Option<T>`, where `T` (not `Option<T>`) is the `Layout`'s `Input`: `None`
-    /// writes `null`, `Some(v)` goes through `Layout::layout(v)` as usual.
+    /// Convert the borrowed field with `From`. For `Option<T>`, convert the
+    /// borrowed inner value and write Java null for `None`.
     With { path: Path, is_option: bool },
 }
 
-/// If `ty` is `Option<T>`, returns `T`. Used only to decide null-handling for `with` fields —
-/// `T` itself is never resolved against the mapping table, since a `with` field's Rust type
-/// only has to match the `Layout`'s `Input`.
+/// Find the inner type of `Option<T>` for null handling on adapted fields.
 fn peel_option(ty: &Type) -> Option<&Type> {
     let Type::Path(p) = ty else { return None };
     let seg = p.path.segments.last()?;
@@ -100,16 +97,14 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             .rename
             .clone()
             .unwrap_or_else(|| ident.to_string().trim_start_matches("r#").to_string());
-        // `with` replaces the mapping table entirely: the field's Rust type is whatever the
-        // `Layout` impl accepts as its `Input`, so it is not resolved here — which also means
-        // the Java-side type has to be spelled out.
+        // An adapted field gets its Java type from the explicit signature.
         let (ser, is_primitive, method) = match fa.with {
             Some(path) => {
                 let Some(sig) = &fa.signature else {
                     return Err(syn::Error::new(
                         path.span(),
                         "`with` requires an explicit `#[java(signature = \"...\")]`: the Java \
-                         field type cannot be derived from a `Layout` impl",
+                         field type cannot be derived from the adapter",
                     ));
                 };
                 let is_option = peel_option(&f.ty).is_some();
@@ -170,7 +165,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let mut write_stmts: Vec<TokenStream> = Vec::new();
     let mut array_statics: Vec<TokenStream> = Vec::new();
 
-    let mut uses_layout = false;
     let mut uses_array = false;
 
     for (idx, r) in resolved.iter().enumerate() {
@@ -197,7 +191,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 write_stmts.push(ty.write_stmts(&r.access, array_class.as_ref()));
             }
             FieldSer::With { path, is_option } => {
-                uses_layout = true;
                 let access = &r.access;
                 // `#path` is generic in the general case (`ArrayList<'a, T>`), so its
                 // parameters are left to inference rather than spelled out.
@@ -205,7 +198,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     quote!(
                         match &#access {
                             ::std::option::Option::Some(__v) => {
-                                ::serde_java::JavaWriteable::write_to(&#path::layout(__v), w)?;
+                                ::serde_java::JavaWriteable::write_to(&#path::from(__v), w)?;
                             }
                             ::std::option::Option::None => {
                                 w.write(())?;
@@ -214,20 +207,12 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     )
                 } else {
                     quote!(
-                        ::serde_java::JavaWriteable::write_to(&#path::layout(&#access), w)?;
+                        ::serde_java::JavaWriteable::write_to(&#path::from(&#access), w)?;
                     )
                 });
             }
         }
     }
-
-    // Brought into scope only when needed, so that `#path::layout(..)` resolves to the trait
-    // method; an unconditional import would warn on every other derive.
-    let layout_import = uses_layout.then(|| {
-        quote!(
-            use ::serde_java::Layout as _;
-        )
-    });
 
     let array_import = uses_array.then(|| {
         quote!(
@@ -252,7 +237,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             use ::serde_java::__private::once_cell::sync::Lazy;
             use ::serde_java::Writer as _;
 
-            #layout_import
             #array_import
 
             static CLASS: Lazy<::serde_java::Class> = Lazy::new(|| {

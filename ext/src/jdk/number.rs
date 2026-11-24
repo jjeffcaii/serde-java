@@ -1,8 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, DeserializeWith, Extends, ExtendsLayout, Field, JavaDeserializable,
-    JavaFieldsDeserializable, JavaObject, JavaSerializable, JavaWriteable, Layout, ObjectReader,
-    ObjectWriter, Reader,
+    Class, Extends, ExtendsLayout, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
+    JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::{fmt, io};
 
@@ -69,35 +68,22 @@ macro_rules! define_number {
             }
         }
 
-        impl From<$name> for $prim {
-            fn from(value: $name) -> Self {
-                let (inner, _) = value.0.into();
-                inner.0
-            }
-        }
-
         impl From<$prim> for $name {
             fn from(value: $prim) -> Self {
                 Self($inner(value).extends(Number::default()))
             }
         }
 
-        impl<'a> Layout<'a> for $name {
-            type Input = $prim;
-            type Output = $name;
-
-            fn layout(input: &'a Self::Input) -> Self::Output {
-                let extends = $inner(*input).extends(Number::default());
-                Self(extends)
+        impl From<&$prim> for $name {
+            fn from(value: &$prim) -> Self {
+                Self($inner(*value).extends(Number::default()))
             }
-
         }
 
-        impl DeserializeWith for $name {
-            type Output = $prim;
-
-            fn deserialize_with(&self) -> Self::Output {
-                self.0.this().0
+        impl Into<$prim> for $name {
+            fn into(self) -> $prim {
+                let (l, _) = self.0.into();
+                l.0
             }
         }
 

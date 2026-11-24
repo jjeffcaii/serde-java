@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, DeserializeWith, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaSerializable, JavaWriteable, Layout, ObjectReader, ObjectWriter, Reader,
+    Class, ClassFlags, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaSerializable,
+    JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::io;
 use std::ops::Add;
@@ -16,22 +16,28 @@ impl Date {
     }
 }
 
-impl From<Date> for u64 {
-    fn from(val: Date) -> Self {
-        val.0
-    }
-}
-
-impl From<Date> for SystemTime {
-    fn from(val: Date) -> Self {
-        let unix_millis = time::Duration::from_millis(val.0);
-        SystemTime::UNIX_EPOCH.add(unix_millis)
-    }
-}
-
 impl From<u64> for Date {
     fn from(value: u64) -> Self {
         Self(value)
+    }
+}
+
+impl From<&u64> for Date {
+    fn from(value: &u64) -> Self {
+        Self(*value)
+    }
+}
+
+impl Into<u64> for Date {
+    fn into(self) -> u64 {
+        self.0
+    }
+}
+
+impl Into<SystemTime> for Date {
+    fn into(self) -> SystemTime {
+        let unix_millis = time::Duration::from_millis(self.0);
+        SystemTime::UNIX_EPOCH.add(unix_millis)
     }
 }
 
@@ -94,23 +100,6 @@ impl JavaDeserializable for Date {
 
         let unix_millis: u64 = r.read()?;
         Ok(Self(unix_millis))
-    }
-}
-
-impl<'a> Layout<'a> for Date {
-    type Input = u64;
-    type Output = Date;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        Date(*input)
-    }
-}
-
-impl DeserializeWith for Date {
-    type Output = u64;
-
-    fn deserialize_with(&self) -> Self::Output {
-        self.0
     }
 }
 

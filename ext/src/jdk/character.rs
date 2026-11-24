@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, DeserializeWith, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaSerializable, JavaWriteable, Layout, ObjectReader, ObjectWriter, Reader,
+    Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaSerializable,
+    JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::{fmt, io};
 
@@ -21,15 +21,21 @@ impl fmt::Display for Character {
     }
 }
 
-impl From<Character> for char {
-    fn from(val: Character) -> Self {
-        val.0
-    }
-}
-
 impl From<char> for Character {
     fn from(value: char) -> Self {
         Self(value)
+    }
+}
+
+impl From<&char> for Character {
+    fn from(value: &char) -> Self {
+        Self(*value)
+    }
+}
+
+impl Into<char> for Character {
+    fn into(self) -> char {
+        self.0
     }
 }
 
@@ -67,23 +73,6 @@ impl JavaDeserializable for Character {
         R: io::Read,
     {
         Ok(Self(Self::read_fields(r)?))
-    }
-}
-
-impl<'a> Layout<'a> for Character {
-    type Input = char;
-    type Output = Character;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        Character(*input)
-    }
-}
-
-impl DeserializeWith for Character {
-    type Output = char;
-
-    fn deserialize_with(&self) -> Self::Output {
-        self.0
     }
 }
 

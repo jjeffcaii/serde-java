@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, DeserializeWith, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaSerializable, JavaWriteable, Layout, ObjectReader, ObjectWriter, Reader,
+    Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaSerializable,
+    JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::io::Read;
 use std::{fmt, io};
@@ -22,15 +22,21 @@ impl fmt::Display for Boolean {
     }
 }
 
-impl From<Boolean> for bool {
-    fn from(val: Boolean) -> Self {
-        val.0
+impl Into<bool> for Boolean {
+    fn into(self) -> bool {
+        self.0
     }
 }
 
 impl From<bool> for Boolean {
     fn from(value: bool) -> Self {
         Self(value)
+    }
+}
+
+impl From<&bool> for Boolean {
+    fn from(value: &bool) -> Self {
+        Boolean(*value)
     }
 }
 
@@ -70,23 +76,6 @@ impl JavaDeserializable for Boolean {
     {
         let b = Self::read_fields(r)?;
         Ok(Self(b))
-    }
-}
-
-impl<'a> Layout<'a> for Boolean {
-    type Input = bool;
-    type Output = Boolean;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        Boolean(*input)
-    }
-}
-
-impl DeserializeWith for Boolean {
-    type Output = bool;
-
-    fn deserialize_with(&self) -> Self::Output {
-        self.0
     }
 }
 

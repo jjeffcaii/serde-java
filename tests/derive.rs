@@ -489,18 +489,15 @@ fn test_derive_raw_identifier_field_name() {
     assert_eq!(vec!["final", "type"], names);
 }
 
-// ---- with = "..." (custom `Layout`) ----
+// ---- with = "..." (custom `From` adapter) ----
 
 /// Writes a `Vec<String>` as a `java.lang.String[]`, which the mapping table refuses to do
 /// on its own — the point of `with` is to route around it.
 struct StringArray<'a>(&'a Vec<String>);
 
-impl<'a> Layout<'a> for StringArray<'a> {
-    type Input = Vec<String>;
-    type Output = StringArray<'a>;
-
-    fn layout(input: &'a Self::Input) -> Self::Output {
-        StringArray(input)
+impl<'a> From<&'a Vec<String>> for StringArray<'a> {
+    fn from(input: &'a Vec<String>) -> Self {
+        Self(input)
     }
 }
 

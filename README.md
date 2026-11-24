@@ -12,16 +12,13 @@
 A Rust implementation of the [Java Object Serialization Stream Protocol][spec] — the byte format produced by
 `java.io.ObjectOutputStream` (magic `AC ED 00 05`).
 
-It lets Rust code emit byte streams that a stock JVM can read back with `ObjectInputStream`, with **no JVM and no JNI
-involved**. Useful when a Rust service has to talk to something that only speaks Java serialization: an RPC endpoint, a
-cache, a message payload, a persisted blob.
-
-> **Status: early (`0.0.4`), write-only.** There is no deserializer — this crate encodes Rust values *into* the Java
-> format, it does not decode Java streams. See [Limitations](#limitations).
+Rust programs can write streams for `java.io.ObjectInputStream` and read supported values from streams produced by
+`java.io.ObjectOutputStream`. The library runs without a JVM or JNI. Use the derive macros for classes with
+default field serialization, or implement the traits directly for classes with custom stream behavior.
 
 ## Install
 
-| Crate                                                              | crates.io |
+| Crate                                                              | Workspace version |
 | -------------------------------------------------------------------|-----------|
 | [`serde-java`](https://crates.io/crates/serde-java)                 | 0.0.4     |
 | [`serde-java-ext`](https://crates.io/crates/serde-java-ext)         | 0.0.4     |
@@ -36,8 +33,8 @@ serde-java-ext = "0.0.4"
 
 Requires a Rust toolchain supporting edition 2024.
 
-`#[derive(JavaSerialize)]` comes from the default-on `derive` feature. If you only want the hand-written path, drop it
-with `default-features = false`.
+`JavaSerialize` and `JavaDeserialize` are available through the default-enabled `derive` feature. Use
+`default-features = false` for trait implementations written by hand.
 
 ## Quick start
 
@@ -45,6 +42,8 @@ Given this Java class:
 
 ```java
 package com.example;
+
+import java.io.Serializable;
 
 public class Demo implements Serializable {
   private static final long serialVersionUID = 5151422842377556126L;
@@ -54,12 +53,12 @@ public class Demo implements Serializable {
 }
 ```
 
-Describe its shape in Rust and serialize:
+Describe the Java class in Rust and round-trip an instance.
 
 ```rust
-use serde_java::*;
+use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
-#[derive(JavaSerialize)]
+#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Demo", serial_version_uid = 5151422842377556126)]
 struct Demo {
     i: i32,
@@ -69,8 +68,9 @@ struct Demo {
 fn main() -> std::io::Result<()> {
     let demo = Demo { i: 42, message: "helloWorld".to_string() };
 
-    let bytes = demo.to_bytes()?;   // Vec<u8>, byte-identical to ObjectOutputStream
-    demo.to_file("demo.ser")?;      // or straight to disk
+    let bytes = demo.to_bytes()?;
+    assert_eq!(Demo::from_bytes(&bytes)?, demo);
+    demo.to_file("demo.ser")?;
 
     Ok(())
 }
@@ -100,22 +100,15 @@ into the order the JVM expects (see [Field order is not declaration order](#fiel
 
 ## The traits behind the derive
 
-The derive writes two impls, and you can write them yourself instead — the JVM cannot tell the two apart, the byte
-streams are identical:
+- `JavaObject::class()` describes the Java class name, `serialVersionUID`, and ordered field list. A cached `Class`
+  is cheap to clone.
+- `JavaSerializable::write_fields()` writes the field values in descriptor order. The default `write_object()`
+  delegates to `default_write_object()`. Override it and set `ClassFlags::WRITE_METHOD` for classes with custom
+  Java `writeObject` behavior.
+- `JavaWriteable::write_to()` writes a value to an existing stream. Its blanket object implementation handles
+  object framing and class descriptors. `JavaWriteableExt` provides `to_bytes()` and `to_file()`.
 
-- **`JavaObject::class()`** — the *schema*: the Java class's name, `serialVersionUID`, and ordered field list. Build it
-  once in a `static Lazy<Class>`; `Class` is `Arc`-backed, so handing out clones is cheap.
-- **`JavaSerializable::write_object(&self, w)`** — the *instance*: write each field's value through `w`, in the same
-  order as the schema. Values only — the `TC_OBJECT` tag, the class descriptor and the handle bookkeeping are not
-  your job here.
-
-A third trait, **`JavaWriteable`**, is what you actually call. It is blanket-implemented for every
-`JavaObject + JavaSerializable`, and its `write_to(w)` is what emits `TC_OBJECT` + the class descriptor and then
-delegates to `write_object`; `to_bytes()` and `to_file()` sit on top of it. It is *also* implemented directly for the
-Rust primitives and `String`/`str`, where it writes the bare value with no object header — which is what makes
-`self.i.write_to(w)?` below work.
-
-By hand, that same `Demo` is:
+Here is the same `Demo` written by hand, using `once_cell` to cache the descriptor.
 
 ```rust
 use once_cell::sync::Lazy;
@@ -140,18 +133,18 @@ impl JavaObject for Demo {
 }
 
 impl JavaSerializable for Demo {
-    fn write_object(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
-        self.i.write_to(w)?;        // or, equivalently: w.write_int(self.i)?
-        self.message.write_to(w)?;  // or: w.write_string(&self.message)?
+    fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
+        self.i.write_to(w)?;
+        self.message.write_to(w)?;
         Ok(())
     }
 }
 ```
 
 A nested object is just `self.address.write_to(w)?` (that one *does* write a full `TC_OBJECT`), and a null reference
-is `w.write_null()?`.
+is `w.write(())?` with the `Writer` trait in scope.
 
-`to_bytes()` / `to_file()` come free with `JavaWriteable`. To stream into an arbitrary `io::Write` instead:
+To stream into an arbitrary `io::Write`, create an `ObjectWriter`.
 
 ```rust
 let mut w = ObjectWriter::new(&mut sink)?;  // writes the stream header
@@ -161,35 +154,46 @@ w.with_dyn(|w| demo.write_to(w))?;
 `with_dyn` hands `write_to` the type-erased `ObjectWriter<&mut dyn io::Write>` it expects, over the same sink, keeping
 handle allocation and the string/class back-reference tables in sync.
 
-Hand-writing is the fallback for what the derive doesn't cover — superclass chains
-(`Object::<Child, Parent>::builder(class).this(&child).extends(&parent)`), custom `writeObject`, generic structs — and
-there it's on you to keep `write_object()` in step with `class()`: nothing validates the count, the order, or the
-types.
+Use `Extends::extends` to compose a child value with its serializable superclass. Keep handwritten
+`write_fields()` implementations in the order declared by `class()`.
+
+## Reading Java streams
+
+Use `T::from_bytes(&bytes)` with `JavaReadableExt` for a byte slice that includes the stream header. To read from an
+existing stream, use `JavaReadable::read_from`.
+
+```rust
+use serde_java::{JavaReadable, ObjectReader};
+
+let mut reader = ObjectReader::new(std::fs::File::open("demo.ser")?)?;
+let demo = Demo::read_from(&mut reader)?;
+```
+
+`JavaDeserialize` implements `JavaFieldsDeserializable` and `JavaDeserializable`. It uses the `JavaObject` descriptor
+supplied by `JavaSerialize` or a manual implementation. It reads owned scalars, strings, nested objects, supported
+arrays, and nullable strings, objects, and arrays. Renamed fields are read in Java field order, and skipped fields
+are initialized with `Default::default()`.
+
+Use `Reader::read` and `ArrayReader::read_all` for typed reads inside manual implementations. Override
+`JavaDeserializable::read_object` to handle class-specific data, as the owned JDK list types do.
+See [Limitations](#limitations) for descriptor and reference handling.
 
 ## Derive attributes and supported types
 
-Field attributes:
+Both derives require `#[java(class = "...", serial_version_uid = ...)]`. Field attributes include the following.
 
 - `#[java(rename = "...")]` — changes the Java-side field name (and therefore its sort position)
-- `#[java(skip)]` — Java `transient`; omitted from both schema and value
+- `#[java(skip)]` — omit the field from the descriptor and stream. On read, initialize it with `Default`.
 - `#[java(signature = "...")]` — overrides the declared descriptor signature only; the value side still follows the
   Rust type
-- `#[java(with = "path::to::SomeLayout")]` — overrides the *value* side: the field is written as
-  `SomeLayout::layout(&self.field).write_to(w)`, where `SomeLayout: serde_java::Layout`. This bypasses the Rust→Java
-  mapping table entirely, so it must be paired with an explicit `signature`, and it always sorts into the object
-  group regardless of the field's Rust type. For an `Option<T>` field, pair `with` with a `Layout<Input = T>` — `None`
-  writes `null` directly and only `Some(v)` goes through `Layout::layout`. This is how `serde-java-ext`'s
-  `ArrayList`/`LinkedList`/`Boolean`/boxed numbers attach to a plain `Vec<T>`/`bool`/primitive field — see
-  [Using them as fields](#using-them-as-fields).
+- `#[java(with = "path::to::Adapter")]` (serialization only) — converts the borrowed field with `From` and writes the resulting
+  `JavaWriteable` value. The explicit `signature` supplies the descriptor, and the field sorts into the object
+  group. For `Option<T>`, `Some(v)` uses the adapter's `From<&T>` implementation, and `None` writes Java `null`.
+  See [Using them as fields](#using-them-as-fields).
 
-Supported field types: the Java primitives (`bool`, `i8`, `u8`, `u16`, `i16`, `i32`, `i64`, `f32`, `f64`),
-`String`/`&str`, primitive arrays (`Vec<u8|i16|i32|i64|f32|f64>` or the equivalent `&[T]` slices), object arrays
-(`Vec<T>`), `Option<T>` for non-primitive `T`, and nested types implementing `JavaObject`. Struct lifetime
-parameters are fine; type/const generics, tuple/unit structs, enums, and unions are rejected at compile time, as are
-`char`, the wider integer types (`u32`/`u64`/`usize`/`isize`/`i128`/`u128`),
-`Vec<String>`/`Vec<bool>`/`Vec<u16>`/`Vec<char>`/`Vec<i8>` (use `Vec<u8>`), `Option<primitive>`, and doubly-nested
-collections (`Vec<Vec<T>>`, `Vec<Option<T>>`, `Option<Option<T>>` — but `Option<Vec<T>>` is fine). Every rejection is
-a compile-time `syn::Error` at the offending span, not a runtime surprise.
+Both derives accept structs with named fields. `JavaSerialize` also accepts lifetime parameters for borrowed
+strings and supported array slices. `JavaDeserialize` requires owned fields and a struct without generic parameters.
+See [Type mapping](#type-mapping) for the built-in field types.
 
 ## Field order is not declaration order
 
@@ -198,7 +202,7 @@ primitive fields first, then all object/array fields, each group sorted alphabet
 must list them in *that* order, not in the order the Java source declares them.
 
 `#[derive(JavaSerialize)]` does this for you at expansion time — declare the fields in whatever order reads best
-(matching the Java source is the obvious choice) and the generated `class()` and `write_object()` are sorted
+(matching the Java source is the obvious choice) and the generated `class()` and `write_fields()` are sorted
 together, from the same list. The rest of this section is about the hand-written path.
 
 So this Java class:
@@ -228,8 +232,7 @@ Class::builder("com.example.User", 4956385333250593913)
     .build()
 ```
 
-`write_object()` must then write the values in that same order. Nothing validates this — not the count, not the
-order, not the types. A mismatch yields a stream the JVM rejects or, worse, silently mis-binds.
+`write_fields()` must write the values in that same order. The same ordering applies to `read_fields()`.
 
 The derived version of the same class declares its fields in the Java source's order and needs neither the sort nor
 the `[Lcom/example/Address;` array-class magic number:
@@ -247,8 +250,7 @@ struct User {
 }
 ```
 
-`examples/` carries both, paired with the Java class they target (`examples/example.java`). They emit byte-identical
-streams:
+`examples/` carries both, paired with their Java classes in [`examples/java/`](examples/java/). Both verify their output against a JVM fixture.
 
 ```sh
 cargo run --example example         # hand-written impls
@@ -257,156 +259,68 @@ cargo run --example example_derive  # the same stream, derived
 
 ## Computing `serialVersionUID`
 
-Every schema needs a `serial_version_uid`. The easy path is to read it off the Java class (`private static final long
-serialVersionUID`) or run `serialver com.example.Demo`. When the Java class *doesn't* declare one, the JVM derives it
-from the class's structure — and the receiving `ObjectInputStream` will reject the stream unless your Rust side
-produces the exact same number.
-
-`suid::compute_default_suid` reproduces that derivation. You describe the Java class the way `ObjectStreamClass` sees
-it — name, modifiers, interfaces, fields, constructors, methods — and it returns the same `i64` the JVM would compute:
-
-```rust
-use serde_java::suid::*;
-
-let meta = ClassMetadata {
-    class_name: "com.example.ExtInfo",
-    class_modifiers: PUBLIC,
-    is_interface: false,
-    interfaces: vec!["java.io.Serializable"],
-    fields: vec![
-        FieldSig { name: "id",    modifiers: PRIVATE, type_sig: "I" },
-        FieldSig { name: "key",   modifiers: PRIVATE, type_sig: "Ljava/lang/String;" },
-        FieldSig { name: "value", modifiers: PRIVATE, type_sig: "Ljava/lang/String;" },
-    ],
-    has_static_initializer: false,
-    constructors: vec![
-        MethodSig { name: "<init>", modifiers: PUBLIC, descriptor: "()V" },
-        MethodSig { name: "<init>", modifiers: PUBLIC,
-                    descriptor: "(ILjava/lang/String;Ljava/lang/String;)V" },
-    ],
-    methods: vec![
-        MethodSig { name: "getId",    modifiers: PUBLIC, descriptor: "()I" },
-        MethodSig { name: "getKey",   modifiers: PUBLIC, descriptor: "()Ljava/lang/String;" },
-        MethodSig { name: "getValue", modifiers: PUBLIC, descriptor: "()Ljava/lang/String;" },
-    ],
-};
-
-assert_eq!(650544313874690833, compute_default_suid(&meta));
-```
-
-The algorithm follows the [spec][suid-spec]: write the class name, the masked class modifiers, the sorted interface
-names, the surviving fields, `<clinit>`, the constructors and the methods into one `DataOutputStream`-style buffer
-(2-byte length + modified UTF-8 per string, big-endian `i32` per modifier set), SHA-1 it, then fold the first 8 bytes
-back **little-endian** into an `i64`. The fiddly parts it handles for you:
-
-- **Modifier masking.** Only `PUBLIC | FINAL | INTERFACE | ABSTRACT` count for the class; fields keep
-  `PUBLIC | PRIVATE | PROTECTED | STATIC | FINAL | VOLATILE | TRANSIENT`; methods and constructors keep
-  `PUBLIC | PRIVATE | PROTECTED | STATIC | FINAL | SYNCHRONIZED | NATIVE | ABSTRACT | STRICT`.
-- **Interface `ABSTRACT` fixup.** For an interface, `ABSTRACT` is forced on when it declares methods and cleared when
-  it doesn't.
-- **Filtering.** `private static` and `private transient` fields are dropped, as are all `private` constructors and
-  methods.
-- **Sort order.** Interfaces by name; fields by name; constructors by descriptor; methods by name then descriptor.
-- **Descriptor rewriting.** Constructor and method descriptors are hashed with `/` replaced by `.`, matching the JVM.
-
-Modifier constants (`PUBLIC`, `PRIVATE`, `STATIC`, `TRANSIENT`, …) are plain `i32`s in the same module, meant to be
-OR'd together: `modifiers: PUBLIC | STATIC | FINAL`.
-
-Two caveats. First, this is *your* description of the Java class, not reflection over a real one — if you forget a
-Lombok-generated `equals`/`hashCode`/`toString` or get a descriptor wrong, you get a different (wrong) UID with no
-warning. Cross-check against `serialver` when you can. Second, the module is declared `mod suid;` in `src/lib.rs`, so
-it is currently **internal** — make it `pub mod suid;` (or re-export the items) before using it from another crate.
+Set `serial_version_uid` to the value declared by the Java class. For a class with a computed UID, run
+`serialver -classpath path/to/classes com.example.Demo` against the Java build you need to interoperate with.
+The [Java serialization specification][suid-spec] describes the default UID calculation. The repository has an
+internal implementation in [`src/suid.rs`](src/suid.rs).
 
 ## Type mapping
 
-### Rust → Java
+The derives use the mapping below for fields without a `with` adapter. With the low-level API, use
+`Writer::write` for scalar values and strings, and `ArrayWriter::write_all` for supported slices.
 
-This is the whole mapping. It is a closed table (`derive/src/ty.rs`), so `#[derive(JavaSerialize)]` picks the row
-straight from the Rust type — and the last two columns are what you write by hand for the same field:
+| Rust field type | Java field type | Descriptor |
+| --- | --- | --- |
+| `bool` | `boolean` | `Z` |
+| `char` | `char` | `C` |
+| `i8`, `u8` | `byte` | `B` |
+| `i16`, `u16` | `short` | `S` |
+| `i32`, `u32` | `int` | `I` |
+| `i64`, `u64`, `isize`, `usize` | `long` | `J` |
+| `f32`, `f64` | `float`, `double` | `F`, `D` |
+| `String`, `&str` (write only) | `String` | `Ljava/lang/String;` |
+| `Vec<bool>` | `boolean[]` | `[Z` |
+| `Vec<i8>`, `Vec<u8>` | `byte[]` | `[B` |
+| `Vec<i16>`, `Vec<u16>` | `short[]` | `[S` |
+| `Vec<i32>`, `Vec<u32>` | `int[]` | `[I` |
+| `Vec<i64>`, `Vec<u64>`, `Vec<isize>`, `Vec<usize>` | `long[]` | `[J` |
+| `Vec<f32>`, `Vec<f64>` | `float[]`, `double[]` | `[F`, `[D` |
+| `Vec<String>` | `String[]` | `[Ljava/lang/String;` |
+| `T: JavaObject` with the corresponding read or write trait | Object | From `T::class()` |
+| `Vec<T>` for a supported object type | Object array | From the element class |
+| `Option<T>` for a supported string, array, or object | Nullable reference | Same as `T` |
 
-| Rust                    | Java               | Descriptor            | Schema — `Field::builder(name)`     | Value — inside `write_object`         |
-| ----------------------- | ------------------ | --------------------- | ----------------------------------- | ------------------------------------- |
-| `bool`                  | `boolean`          | `Z`                   | `.boolean()`                        | `w.write_bool(v)`                     |
-| `i8`                    | `byte`             | `B`                   | `.byte()`                           | `w.write_byte(v as u8)`               |
-| `u8`                    | `byte`             | `B`                   | `.byte()`                           | `w.write_byte(v)`                     |
-| `u16`                   | `short`            | `S`                   | `.short()`                          | `w.write(v)`                          |
-| `i16`                   | `short`            | `S`                   | `.short()`                          | `w.write_short(v)`                    |
-| `char`                  | `char`             | `C`                   | `.char()`                           | `w.write(v)`                          |
-| `i32`                   | `int`              | `I`                   | `.int()`                            | `w.write_int(v)`                      |
-| `i64`                   | `long`             | `J`                   | `.long()`                           | `w.write_long(v)`                     |
-| `f32`                   | `float`            | `F`                   | `.float()`                          | `w.write_float(v)`                    |
-| `f64`                   | `double`           | `D`                   | `.double()`                         | `w.write_double(v)`                   |
-| `String`, `&str`        | `java.lang.String` | `Ljava/lang/String;`  | `.string()`                         | `w.write_string(&v)`                  |
-| `T: JavaObject`         | `T`'s Java class   | `Lcom/example/Foo;`   | `.object(T::class().signature())`   | `v.write_to(w)`                       |
-| `Option<T>` = `None`    | `null`             | — (same as `T`)       | same as `T`                         | `w.write_null()`                      |
-| `Vec<u8>`, `&[u8]`      | `byte[]`           | `[B`                  | `.byte_array()`                     | `w.write_byte_array(&v)`              |
-| `Vec<i16>`, `&[i16]`    | `short[]`          | `[S`                  | `.short_array()`                    | `w.write_short_array(&v)`             |
-| `Vec<i32>`, `&[i32]`    | `int[]`            | `[I`                  | `.int_array()`                      | `w.write_int_array(&v)`               |
-| `Vec<i64>`, `&[i64]`    | `long[]`           | `[J`                  | `.long_array()`                     | `w.write_long_array(&v)`              |
-| `Vec<f32>`, `&[f32]`    | `float[]`          | `[F`                  | `.float_array()`                    | `w.write_float_array(&v)`             |
-| `Vec<f64>`, `&[f64]`    | `double[]`         | `[D`                  | `.double_array()`                   | `w.write_double_array(&v)`            |
-| `Vec<T: JavaObject>`    | `T[]`              | `[Lcom/example/Foo;`  | `.array(T::class().signature())`    | `v.write_to(w)`                       |
-| `Vec<String>` †         | `String[]`         | `[Ljava/lang/String;` | `.string_array()`                   | `v.write_to(w)`                       |
-| `Vec<bool>` †           | `boolean[]`        | `[Z`                  | `.boolean_array()`                  | `w.write_boolean_array(&v)`           |
+`JavaSerialize` accepts borrowed slice equivalents for the scalar and string array rows. Java interprets integer
+bits in its signed primitive types. Rust `char` values must fit in one UTF-16 code unit. Manual
+`ArrayWriter::write_all` supports `&[char]`.
 
-† hand-written path only — the derive rejects these two (see below), the encoder itself handles them fine.
-
-Every row above also works as plain `v.write_to(w)?`: `JavaWriteable` is implemented for the Rust primitives,
-`String`/`str`, the primitive slices, `Vec<String>` and `Vec<T: JavaObject>`, so a hand-written `write_object` can be
-uniformly `self.field.write_to(w)?` instead of picking the matching `w.write_*` call. For an object array it is the
-only sane form — it derives the array's own class descriptor (`Class::class_of_array(&T::class())`, serialVersionUID
-included) and loops the elements, which by hand is `w.begin_array(&cls, len)?` plus one `write_to` per element.
-
-### Rust types with no Java mapping
-
-Every one of these is a compile-time `syn::Error` at the offending span, not a runtime surprise:
-
-| Rust                                              | Why                                                        | Use instead                     |
-| ------------------------------------------------- | ---------------------------------------------------------- | -------------------------------- |
-| `u32`, `u64`, `i128`, `u128`                      | no Java equivalent ‡                                       | `i32` / `i64`                    |
-| `Option<primitive>`                               | Java primitives cannot be null                             | drop the `Option`, or box it     |
-| `Vec<i8>`                                         | `write_byte_array` takes `&[u8]`                           | `Vec<u8>`                        |
-| `Vec<char>`                                       | no `char[]` writer in `ObjectWriter` yet                   | —                                |
-| `Vec<String>`, `Vec<bool>`                        | writers exist, just not wired into the derive's table      | hand-written impl                |
-| `Vec<Vec<T>>`, `Vec<Option<T>>`, `Option<Option<T>>` | no Java equivalent (`Option<Vec<T>>` *is* fine)         | flatten it                       |
-
-‡ `u32` and `u64` do have `JavaWriteable` impls on the hand-written path (they write `int` and `long` after an `as`
-cast); it is only the derive that refuses to guess for them. `isize`/`usize` are not in this table — the derive maps
-them to `long`, same as `i64`/`u64`.
-
-Any *other* type path — `HashMap<K, V>`, a type from another crate, one of the `serde-java-ext` types below — is
-treated as an opaque `JavaObject`, and its descriptor comes from `<T as JavaObject>::class().signature()`. If it does
-not implement `JavaObject`, that is the error you get.
-
-Strings go out as Java **modified UTF-8**, and repeated strings and class descriptors become `TC_REFERENCE`
-back-references, matching what the JVM writes.
+The built-in derive mapping excludes 128-bit integers, `Vec<char>`, nullable primitives, arrays of arrays,
+arrays of optional elements, and nested options. Strings use Java modified UTF-8.
 
 ### Pre-built JDK types (`serde-java-ext`)
 
-Descriptions of common JDK classes, already written and fixture-verified, in the separate `serde-java-ext`
-crate — it depends on `serde-java`, never the reverse, so they are reached as `serde_java_ext::Integer`:
+Import JDK types from `serde_java_ext::java::lang` or `serde_java_ext::java::util`.
 
-| Java                                                                 | Rust                                                  | Notes                                          |
-| -------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------- |
-| `java.lang.Boolean`                                                  | `Boolean(pub bool)`                                   |                                                |
-| `java.lang.Byte` / `Short` / `Integer` / `Long` / `Float` / `Double` | `Byte`, `Short`, `Integer`, `Long`, `Float`, `Double` | each carries its `java.lang.Number` superclass |
-| `java.util.ArrayList<E>`                                             | `ArrayList<'a, T>(pub &'a [T])`                       | `Layout` over `Vec<T>`; custom `writeObject` block data |
-| `java.util.LinkedList<E>`                                            | `LinkedList<'a, T>(pub &'a [T])`                      | `Layout` over `Vec<T>`; custom `writeObject` block data |
-| `java.lang.Throwable`                                                | `Throwable`                                           | partial — see below                            |
-| `java.lang.StackTraceElement`                                        | `StackTraceElement`                                   | built via `StackTraceElement::builder(..)`     |
-
-`java.util.Map` is not implemented yet (`ext/src/map.rs` is an empty placeholder).
+| Java type | Rust type | Support |
+| --- | --- | --- |
+| `Boolean`, `Character` | `java::lang::{Boolean, Character}` | Read and write |
+| `Byte`, `Short`, `Integer`, `Long`, `Float`, `Double` | Corresponding types in `java::lang` | Read and write, with the `Number` superclass |
+| `java.util.Date` | `java::util::Date` | Read and write |
+| `java.util.ArrayList`, `java.util.LinkedList` | `ArrayList`, `LinkedList`, `ArrayListOwned`, `LinkedListOwned` | Borrowed wrappers write. Owned variants read and write. |
+| `java.util.HashMap` | `HashMap`, `HashMapOwned` in `java::util` | Write with borrowed or owned maps |
+| `Throwable`, `StackTraceElement`, `Exception`, `RuntimeException`, `Error` | Corresponding types in `java::lang` | Write. See [Throwable](#throwable). |
 
 ### Boxed primitives
 
-Every box is `From<prim>` / `Into<prim>`, plus `Display` and `Debug`:
+Construct boxed values with `From`. Use `JavaReadableExt` to read them back.
 
 ```rust
-use serde_java::JavaWriteable;
-use serde_java_ext::{Boolean, Double, Integer};
+use serde_java::{JavaReadableExt, JavaWriteableExt};
+use serde_java_ext::java::lang::{Boolean, Double, Integer};
 
 let bytes = Integer::from(0x01020304).to_bytes()?;
-let n: i32 = Integer::from(42).into();
+let n: i32 = Integer::from_bytes(&bytes)?.into();
+assert_eq!(n, 0x01020304);
 
 Double::from(std::f64::consts::PI).to_file("pi.ser")?;
 Boolean::from(true).to_bytes()?;
@@ -428,36 +342,32 @@ aced0005
 ### Collections
 
 ```rust
-use serde_java_ext::{ArrayList, Integer, LinkedList};
+use serde_java::{JavaReadableExt, JavaWriteableExt};
+use serde_java_ext::java::util::{ArrayList, ArrayListOwned, HashMap};
+use std::collections::HashMap as RustHashMap;
 
-let names = vec!["foo".to_string(), "bar".to_string()];
-let list = ArrayList::from(&names[..]);   // or ArrayList::from(&names)
+let names = vec![String::from("foo"), String::from("bar")];
+let bytes = ArrayList::from(&names).to_bytes()?;
+let decoded: Vec<String> = ArrayListOwned::<String>::from_bytes(&bytes)?.into();
+assert_eq!(decoded, names);
 
-let nums = vec![Integer::from(1), Integer::from(2)];
-let linked = LinkedList::from(&nums[..]);
-
-let bytes = list.to_bytes()?;
+let entries = RustHashMap::from([(String::from("key"), String::from("value"))]);
+let map_bytes = HashMap::from(&entries).to_bytes()?;
 ```
 
-Both are tuple structs borrowing a slice (`ArrayList<'a, T>(pub &'a [T])`, `LinkedList<'a, T>(pub &'a [T])`) — built
-via `::from(&v[..])`, or `ArrayList::from(&v)` directly over a `&Vec<T>` — and `T` is anything `JavaWriteable`: a
-`String`, another ext type, or your own `#[derive(JavaSerialize)]` struct.
-
-They exist because a plain `Vec<T>` is *not* a Java collection — it serializes as a Java **array** (`Foo[]`). A real
-`java.util.ArrayList`/`LinkedList` writes its elements through a custom `writeObject`, as block data after the
-declared fields, which is what these two reproduce. Both also implement `serde_java::Layout` (`Input = Vec<T>`),
-which is what lets them drop straight onto a derived struct's `Vec<T>` field via `#[java(with = "...")]` — see
-[Using them as fields](#using-them-as-fields).
+`ArrayList` and `LinkedList` borrow slices or vectors. Their owned variants own a `Vec<T>` and can be used
+with `JavaDeserialize` on fields declared with the matching concrete Java descriptor.
+`HashMap` borrows a Rust `HashMap`, and `HashMapOwned` takes ownership. All three collection classes use
+custom Java serialization.
 
 ### Using them as fields
 
-Boxed types (`Integer`, `Boolean`, …) are ordinary `JavaObject`s and drop straight into a derived struct as their own
-field type. `ArrayList`/`LinkedList` can't — they borrow (`ArrayList<'a, T>`), so a struct can't own one as a field —
-instead route a plain `Vec<T>` field through them with `#[java(with = "...")]`:
+Boxed and owned JDK types can be used directly as field types. Use a `with` adapter to write a plain Rust
+collection as a JDK collection.
 
 ```rust
 use serde_java::JavaSerialize;
-use serde_java_ext::Integer;
+use serde_java_ext::java::lang::Integer;
 
 #[derive(JavaSerialize)]
 #[java(class = "com.example.Payload", serial_version_uid = 3153513349080412905)]
@@ -465,48 +375,47 @@ struct Payload {
     id: i64,
     count: Integer,             // java.lang.Integer, not int
 
-    #[java(signature = "Ljava/util/List;", with = "serde_java_ext::ArrayList")]
+    #[java(signature = "Ljava/util/List;", with = "serde_java_ext::java::util::ArrayList")]
     names: Vec<String>,         // Java field declared as List<String>
 }
 ```
 
-The field keeps its plain Rust shape (`Vec<String>`); `with` is what routes it through
-`ArrayList::layout(&self.names).write_to(w)` instead of the default `Vec<T>` → `T[]` array mapping. This is also why
-`ArrayList`/`LinkedList` are borrowed wrapper types rather than owning their own `Vec<T>`: `Layout::layout` only needs
-to hand back a borrowed view for the one `write_to` call the derive makes. For a `with` field declared as
-`Option<Vec<String>>`, `None` writes `null` directly and only `Some(names)` goes through `ArrayList::layout(names)` —
-see `ext/src/list.rs`'s `ListDemo` test for the worked example.
+The field remains a `Vec<String>`. The macro converts it with `ArrayList::from(&self.names)` and writes the
+borrowed wrapper. For `Option<Vec<String>>`, `Some(names)` converts the borrowed vector, and `None` writes
+Java `null`. See the `ListDemo` tests in `ext/src/jdk/list.rs`.
 
-Three things worth knowing here:
-
-- `with` bypasses the derive's Rust→Java mapping table entirely, so it must be paired with an explicit
-  `#[java(signature = "...")]` — the descriptor no longer comes from the field's Rust type.
-- The declared descriptor is the interface (`Ljava/util/List;`, from `signature`), but the value side still writes
-  the concrete `java.util.ArrayList` class descriptor — via `<ArrayList<T> as JavaObject>::class()` — which is
-  exactly what the JVM does for a field declared as `List` but assigned an `ArrayList`.
-- `with` fields always sort into the object group, after every primitive field, regardless of their Rust type — see
-  [Field order is not declaration order](#field-order-is-not-declaration-order). The derive handles that; a
-  hand-written `class()` must not.
+The field descriptor is `Ljava/util/List;` and the value carries the concrete `java.util.ArrayList` descriptor.
+This matches a Java field declared as `List` that holds an `ArrayList`. The adapter field sorts into the object group.
 
 ### Throwable
 
 ```rust
-use serde_java_ext::{StackTraceElement, Throwable};
+use serde_java::{JavaWriteableExt, ReferenceID};
+use serde_java_ext::java::lang::{StackTraceElement, Throwable};
 
-let th = Throwable::with_message("something blew up");
 let frame = StackTraceElement::builder("com.example.Foo", "main", "Foo.java", 42).build();
+let error = Throwable::<ReferenceID>::builder()
+    .detail_message("something blew up")
+    .stack_trace(frame)
+    .build::<ReferenceID>();
+let bytes = error.to_bytes()?;
 ```
 
-`StackTraceElement` is complete and fixture-verified. `Throwable` is **partial**: it writes `detailMessage` and `cause`,
-but not `stackTrace` or `suppressedExceptions`, so a JVM reading it back gets an exception with no stack. Its
-round-trip test is `#[ignore]`d for that reason.
+`Throwable` writes the message, cause, and stack trace. It writes an empty list for suppressed exceptions.
+
+### Object identity
+
+Ordinary objects get a new handle on each write. Use `Reference<T>` and clone the wrapper to preserve a shared
+object identity across writes. Manual implementations can provide an identity key with
+`JavaSerializable::virtual_ptr()`. The writer also emits back-references for repeated strings and class descriptors.
+See the [`Throwable` fixture test](ext/src/jdk/exceptions/throwable.rs) for a self-referencing cause.
 
 ### Adding a type
 
 `ext/` is where new JDK descriptions belong — it holds pre-built implementations, not protocol primitives. Each file is
 the hand-written path from [The traits behind the derive](#the-traits-behind-the-derive): a `static Lazy<Class>` with
-the real class's name, serialVersionUID and sorted field list, plus `JavaObject` / `JavaSerializable`. The bar for a new
-one is a test asserting `hex::encode(..)` against bytes captured from a real `ObjectOutputStream`:
+the real class's name, serialVersionUID and sorted field list, plus `JavaObject` and `JavaSerializable`. For readable types, implement the deserialization traits as well. Compare
+output against bytes captured from a real `ObjectOutputStream`.
 
 ```sh
 cargo test -p serde-java-ext
@@ -514,43 +423,28 @@ cargo test -p serde-java-ext
 
 ## Limitations
 
-- **No deserialization.** Write-only; there is no reader for Java streams.
-- **No object-identity dedup.** Handles are allocated per object but never reused, so one Rust value referenced twice
-  serializes as two distinct Java objects rather than a back-reference. Cyclic graphs are not supported.
-- **No `char[]` or `String[]` writer.** `ObjectWriter` covers `boolean[]`, `byte[]`, `short[]`, `int[]`, `long[]`,
-  `float[]`, `double[]` and object arrays; `char[]` and `String[]` have none yet, which is why the derive rejects
-  `Vec<u16>` and `Vec<String>` fields (it rejects `Vec<bool>` too, though `write_boolean_array` does exist).
-- **Custom `writeObject` is hand-written only.** `ClassFlags::WRITE_METHOD` works — `serde_java_ext`'s `ArrayList` and
-  `LinkedList` set it, override `JavaSerializable::write_object`, and get proper block-data framing — but
-  `#[derive(JavaSerialize)]` cannot express it.
-- **`serde_java_ext::Throwable` is partial** — it writes `detailMessage` and `cause`, but not `stackTrace` or
-  `suppressedExceptions` (its round-trip test is `#[ignore]`d for that reason). `StackTraceElement` is complete.
-- **`suid` is not exported.** `compute_default_suid` and friends live behind a private `mod suid;`, so they are only
-  reachable from inside the crate today.
-- **The derive macro covers common cases only.** `#[derive(JavaSerialize)]` doesn't support generic structs, enums,
-  tuple/unit structs, superclass chains, or `ClassFlags::WRITE_METHOD`; for those, schema/value agreement is on the
-  caller via the hand-written path (see [Field order is not declaration order](#field-order-is-not-declaration-order)).
-  There is still no reflection — Rust has no runtime access to a real Java class's shape.
+- Reading objects requires a matching class descriptor. General object back-references, cyclic graphs, polymorphic
+  fields, and Java schema evolution are outside the reader's supported scope.
+- Derive handles default field serialization. Superclass chains and custom `writeObject` or `readObject` methods
+  require manual implementations. `with` adapters are supported by `JavaSerialize` only.
 
 ## Development
 
 ```sh
 cargo build
-cargo test --lib                       # all tests
+cargo test --workspace                 # core, derive, and extension tests
 cargo test --lib test_serialize_nested # one test
 RUST_LOG=debug cargo test --lib -- --nocapture
 
 cargo test --test derive               # the derive macro's integration tests
-bash derive/verify-compile-errors.sh   # its compile-time rejections (18 cases)
+bash derive/verify-compile-errors.sh   # derive compile-time rejections
 cargo test -p serde-java-ext           # the pre-built JDK type descriptions
 ```
 
-The proc-macro lives in its own workspace member, `derive/`: `attr.rs` parses `#[java(...)]`, `ty.rs` holds the closed
-Rust→Java type table, `expand.rs` sorts the fields and emits both impls. Because the table is closed, whether a field
-is primitive is decidable syntactically — which is why the sort can happen at expansion time instead of at runtime.
+The procedural macros live in `derive/`. Both use `attr.rs` to parse attributes and `ty.rs` to resolve field types.
+`expand.rs` generates serialization code, and `deserialize.rs` generates deserialization code.
 
-Tests assert against hex fixtures captured from a real `ObjectOutputStream` — the fixture is the spec. If encoder
-output stops matching, regenerate the fixture from a JVM rather than editing it to match the new bytes.
+Tests assert against hex fixtures captured from a real `ObjectOutputStream` — Regenerate fixtures with a JVM when changing wire behavior.
 
 ## License
 

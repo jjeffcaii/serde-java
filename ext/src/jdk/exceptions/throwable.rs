@@ -73,14 +73,13 @@ where
 
         {
             use crate::jdk::EmptyList;
-            // use serde_java::Layout;
 
             let _ = &self.inner.suppressed_exceptions;
 
             // TODO: handle suppressed_exceptions
             // match &self.suppressed_exceptions {
             //     None => EmptyList.write_to(w)?, // use EmptyList by default in java
-            //     Some(ex) => ArrayList::layout(&ex).write_to(w)?,
+            //     Some(ex) => ArrayList::from(ex).write_to(w)?,
             // }
             EmptyList.write_to(w)?;
         }
