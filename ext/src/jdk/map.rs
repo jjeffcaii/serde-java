@@ -1,7 +1,8 @@
 use super::misc::write_boxed;
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
+    Adapter, Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectReader,
+    ObjectWriter,
 };
 use std::collections::HashMap as StdHashMap;
 use std::hash::Hash;
@@ -281,6 +282,25 @@ where
         }
 
         Ok(())
+    }
+}
+
+impl<'a, K, V> Adapter for HashMap<'a, K, V>
+where
+    K: 'static + JavaWriteable + Eq + Hash,
+    V: 'static + JavaWriteable,
+{
+    type Target = StdHashMap<K, V>;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
+    ) -> io::Result<()> {
+        HashMap::from(input).write_to(w)
+    }
+
+    fn deserialize_from<R: io::Read>(_r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        unimplemented!("deserialize hashmap is unimplemented!")
     }
 }
 

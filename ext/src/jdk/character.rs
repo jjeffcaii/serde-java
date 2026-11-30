@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaSerializable,
-    JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Adapter, Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaReadable,
+    JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::{fmt, io};
 
@@ -73,6 +73,21 @@ impl JavaDeserializable for Character {
         R: io::Read,
     {
         Ok(Self(Self::read_fields(r)?))
+    }
+}
+
+impl Adapter for Character {
+    type Target = char;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
+    ) -> io::Result<()> {
+        Character::from(input).write_to(w)
+    }
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        Character::read_from(r).map(|it| it.0)
     }
 }
 

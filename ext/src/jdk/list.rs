@@ -1,9 +1,10 @@
 use super::misc::{read_boxed, write_boxed};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
+    Adapter, Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
     JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
+use std::io::Write;
 use std::{fmt, io};
 
 static CLASS_OF_LINKED_LIST: Lazy<Class> = Lazy::new(|| {
@@ -383,6 +384,24 @@ where
         }
 
         Ok(())
+    }
+}
+
+impl<'a, T> Adapter for ArrayList<'a, T>
+where
+    T: 'static + JavaWriteable + JavaReadable<Item = T>,
+{
+    type Target = Vec<T>;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn Write>,
+    ) -> io::Result<()> {
+        ArrayList::from(input).write_to(w)
+    }
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        ArrayListOwned::<T>::read_from(r).map(|it| it.into())
     }
 }
 

@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaSerializable,
-    JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Adapter, Class, ClassFlags, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
+    JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::io;
 use std::ops::Add;
@@ -100,6 +100,21 @@ impl JavaDeserializable for Date {
 
         let unix_millis: u64 = r.read()?;
         Ok(Self(unix_millis))
+    }
+}
+
+impl Adapter for Date {
+    type Target = u64;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
+    ) -> io::Result<()> {
+        Self::from(input).write_to(w)
+    }
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        Date::read_from(r).map(|it| it.0)
     }
 }
 

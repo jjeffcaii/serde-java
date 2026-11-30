@@ -13,8 +13,11 @@ mod proto;
 mod suid;
 pub mod util;
 
+mod adapter;
 #[cfg(test)]
 pub(crate) mod testkit;
+
+pub use adapter::Adapter;
 
 pub use error::Error;
 pub use proto::*;

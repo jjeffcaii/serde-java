@@ -1,9 +1,9 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaSerializable,
-    JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Adapter, Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaReadable,
+    JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
-use std::io::Read;
+use std::io::{Read, Write};
 use std::{fmt, io};
 
 /// Reference of java.lang.Boolean
@@ -37,6 +37,21 @@ impl From<bool> for Boolean {
 impl From<&bool> for Boolean {
     fn from(value: &bool) -> Self {
         Boolean(*value)
+    }
+}
+
+impl Adapter for Boolean {
+    type Target = bool;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn Write>,
+    ) -> io::Result<()> {
+        Boolean::from(input).write_to(w)
+    }
+
+    fn deserialize_from<R: Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        Boolean::read_from(r).map(|it| it.0)
     }
 }
 
