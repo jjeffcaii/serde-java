@@ -165,11 +165,11 @@ check "deserialize nullable primitive" \
 struct A { value: Option<i32> }
 '
 
-check "deserialize with" \
-    'does not support `with`' '
+check "deserialize with without signature" \
+    'requires an explicit `#[java(signature = "...")]`' '
 #[derive(JavaDeserialize)]
 #[java(class = "A", serial_version_uid = 1)]
-struct A { #[java(signature = "Ljava/util/List;", with = "Adapter")] value: Vec<String> }
+struct A { #[java(with = "Adapter")] value: Vec<String> }
 '
 
 check "deserialize duplicate" \

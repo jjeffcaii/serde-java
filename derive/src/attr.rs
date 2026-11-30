@@ -10,8 +10,7 @@ pub struct FieldAttr {
     pub rename: Option<String>,
     pub skip: bool,
     pub signature: Option<String>,
-    /// Set by `#[java(with = "...")]`: a type that converts the borrowed field
-    /// with `From` and implements `JavaWriteable`.
+    /// Set by `#[java(with = "...")]`: a type implementing `serde_java::Adapter`.
     pub with: Option<Path>,
 }
 
@@ -99,6 +98,18 @@ pub fn parse_field(field: &Field) -> syn::Result<FieldAttr> {
                 ))
             }
         })?;
+    }
+
+    if let Some(path) = out
+        .with
+        .as_ref()
+        .filter(|_| !out.skip && out.signature.is_none())
+    {
+        return Err(syn::Error::new(
+            path.span(),
+            "`with` requires an explicit `#[java(signature = \"...\")]`: the Java \
+             field type cannot be derived from the adapter",
+        ));
     }
 
     Ok(out)

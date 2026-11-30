@@ -186,9 +186,9 @@ Both derives require `#[java(class = "...", serial_version_uid = ...)]`. Field a
 - `#[java(skip)]` — omit the field from the descriptor and stream. On read, initialize it with `Default`.
 - `#[java(signature = "...")]` — overrides the declared descriptor signature only; the value side still follows the
   Rust type
-- `#[java(with = "path::to::Adapter")]` (serialization only) — converts the borrowed field with `From` and writes the resulting
-  `JavaWriteable` value. The explicit `signature` supplies the descriptor, and the field sorts into the object
-  group. For `Option<T>`, `Some(v)` uses the adapter's `From<&T>` implementation, and `None` writes Java `null`.
+- `#[java(with = "path::to::Adapter")]` — uses `Adapter::serialize_with` and `Adapter::deserialize_from` for
+  the field value. The explicit `signature` supplies the descriptor, and the field sorts into the object
+  group. For `Option<T>`, the adapter targets `T` and the derives handle Java null.
   See [Using them as fields](#using-them-as-fields).
 
 Both derives accept structs with named fields. `JavaSerialize` also accepts lifetime parameters for borrowed
@@ -363,13 +363,13 @@ custom Java serialization.
 ### Using them as fields
 
 Boxed and owned JDK types can be used directly as field types. Use a `with` adapter to write a plain Rust
-collection as a JDK collection.
+collection as a JDK collection and read it back.
 
 ```rust
-use serde_java::JavaSerialize;
+use serde_java::{JavaDeserialize, JavaSerialize};
 use serde_java_ext::java::lang::Integer;
 
-#[derive(JavaSerialize)]
+#[derive(JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Payload", serial_version_uid = 3153513349080412905)]
 struct Payload {
     id: i64,
@@ -380,9 +380,8 @@ struct Payload {
 }
 ```
 
-The field remains a `Vec<String>`. The macro converts it with `ArrayList::from(&self.names)` and writes the
-borrowed wrapper. For `Option<Vec<String>>`, `Some(names)` converts the borrowed vector, and `None` writes
-Java `null`. See the `ListDemo` tests in `ext/src/jdk/list.rs`.
+The `ArrayList` adapter writes the borrowed vector and reads it back through `ArrayListOwned`.
+For `Option<Vec<String>>`, the derives call the adapter for present values and handle Java null directly.
 
 The field descriptor is `Ljava/util/List;` and the value carries the concrete `java.util.ArrayList` descriptor.
 This matches a Java field declared as `List` that holds an `ArrayList`. The adapter field sorts into the object group.
@@ -426,7 +425,7 @@ cargo test -p serde-java-ext
 - Reading objects requires a matching class descriptor. General object back-references, cyclic graphs, polymorphic
   fields, and Java schema evolution are outside the reader's supported scope.
 - Derive handles default field serialization. Superclass chains and custom `writeObject` or `readObject` methods
-  require manual implementations. `with` adapters are supported by `JavaSerialize` only.
+  require manual implementations. The `HashMap` adapter supports writing only.
 
 ## Development
 

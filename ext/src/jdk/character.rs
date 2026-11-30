@@ -96,7 +96,7 @@ mod test {
     use super::*;
     use crate::testkit;
     use serde::Serialize;
-    use serde_java::{JavaReadableExt, JavaSerialize, JavaWriteableExt};
+    use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
     fn init() {
         pretty_env_logger::try_init_timed().ok();
@@ -115,7 +115,7 @@ mod test {
         Ok(())
     }
 
-    #[derive(Debug, Serialize, JavaSerialize)]
+    #[derive(Debug, PartialEq, Eq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(class="com.example.CharacterDemo",serial_version_uid=-1413488344517812718)]
     struct CharacterDemo {
         #[java(
@@ -147,6 +147,7 @@ mod test {
             };
             let actual = next.to_bytes()?;
             assert_eq!(expect, actual);
+            assert_eq!(next, CharacterDemo::from_bytes(&actual)?);
         }
 
         Ok(())

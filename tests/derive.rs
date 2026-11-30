@@ -489,25 +489,26 @@ fn test_derive_raw_identifier_field_name() {
     assert_eq!(vec!["final", "type"], names);
 }
 
-// ---- with = "..." (custom `From` adapter) ----
+// ---- with = "..." (custom Adapter) ----
 
-/// Writes a `Vec<String>` as a `java.lang.String[]`, which the mapping table refuses to do
-/// on its own — the point of `with` is to route around it.
-struct StringArray<'a>(&'a Vec<String>);
+struct StringArray;
 
-impl<'a> From<&'a Vec<String>> for StringArray<'a> {
-    fn from(input: &'a Vec<String>) -> Self {
-        Self(input)
+impl Adapter for StringArray {
+    type Target = Vec<String>;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
+    ) -> io::Result<()> {
+        input.write_to(w)
+    }
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        r.read_all()
     }
 }
 
-impl<'a> JavaWriteable for StringArray<'a> {
-    fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
-        self.0.write_to(w)
-    }
-}
-
-#[derive(JavaSerialize)]
+#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Tags", serial_version_uid = 11)]
 struct DerivedTags {
     id: i32,
@@ -539,7 +540,7 @@ impl JavaSerializable for HandTags {
 }
 
 #[test]
-fn test_derive_with_layout_matches_handwritten() {
+fn test_derive_with_adapter_matches_handwritten() {
     let tags = || vec!["a".to_string(), "b".to_string()];
 
     let derived = DerivedTags {
@@ -551,14 +552,13 @@ fn test_derive_with_layout_matches_handwritten() {
         tags: tags(),
     };
 
-    assert_eq!(
-        hex::encode(hand.to_bytes().unwrap()),
-        hex::encode(derived.to_bytes().unwrap())
-    );
+    let bytes = hand.to_bytes().unwrap();
+    assert_eq!(bytes, derived.to_bytes().unwrap());
+    assert_eq!(derived, DerivedTags::from_bytes(&bytes).unwrap());
 }
 
 #[test]
-fn test_derive_with_layout_declares_signature() {
+fn test_derive_with_adapter_declares_signature() {
     let class = DerivedTags::class();
     let sigs: Vec<String> = class
         .fields()
@@ -571,7 +571,7 @@ fn test_derive_with_layout_declares_signature() {
 
 // ---- with = "..." combined with Option<T> ----
 
-#[derive(JavaSerialize)]
+#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.OptionalTags", serial_version_uid = 12)]
 struct OptionalTags {
     id: i32,
@@ -580,7 +580,7 @@ struct OptionalTags {
 }
 
 #[test]
-fn test_derive_with_layout_option_some_matches_handwritten() {
+fn test_derive_with_adapter_option_some_matches_handwritten() {
     let derived = OptionalTags {
         id: 3,
         tags: Some(vec!["a".to_string(), "b".to_string()]),
@@ -594,7 +594,9 @@ fn test_derive_with_layout_option_some_matches_handwritten() {
     // (the `id` int followed by the string-array contents) is expected to match. `7870` is
     // `TC_ENDBLOCKDATA` (closes the classdesc's annotation block) followed by `TC_NULL` (there
     // is no superclass) — it appears exactly once, right where the field values begin.
-    let derived_hex = hex::encode(derived.to_bytes().unwrap());
+    let bytes = derived.to_bytes().unwrap();
+    assert_eq!(derived, OptionalTags::from_bytes(&bytes).unwrap());
+    let derived_hex = hex::encode(bytes);
     let hand_hex = hex::encode(hand.to_bytes().unwrap());
     let derived_tail = &derived_hex[derived_hex.rfind("7870").unwrap()..];
     let hand_tail = &hand_hex[hand_hex.rfind("7870").unwrap()..];
@@ -602,9 +604,11 @@ fn test_derive_with_layout_option_some_matches_handwritten() {
 }
 
 #[test]
-fn test_derive_with_layout_option_none_writes_null() {
+fn test_derive_with_adapter_option_none_writes_null() {
     let derived = OptionalTags { id: 3, tags: None };
-    let hex = hex::encode(derived.to_bytes().unwrap());
+    let bytes = derived.to_bytes().unwrap();
+    assert_eq!(derived, OptionalTags::from_bytes(&bytes).unwrap());
+    let hex = hex::encode(bytes);
     // TC_NULL (0x70) in place of the array, right after the int field's 4 bytes.
     assert!(hex.ends_with("0000000370"), "unexpected tail: {hex}");
 }

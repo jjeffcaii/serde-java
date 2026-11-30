@@ -17,9 +17,9 @@ use syn::{DeriveInput, parse_macro_input};
 ///     address_alias: Address,
 ///     #[java(skip)]
 ///     cache: HashMap<String, String>,
-///     // Convert the borrowed field with `From` before writing it.
+///     // Write the borrowed field with `Adapter::serialize_with`.
 ///     // `signature` is required because it cannot be inferred from the adapter.
-///     #[java(signature = "Ljava/util/List;", with = "serde_java_ext::ArrayList")]
+///     #[java(signature = "Ljava/util/List;", with = "serde_java_ext::java::util::ArrayList")]
 ///     tags: Vec<String>,
 /// }
 /// ```
@@ -33,7 +33,7 @@ pub fn derive_java_serialize(input: TokenStream) -> TokenStream {
 
 /// Derives field and object deserialization for an owned, named-field struct.
 /// Requires `JavaObject`, supplied by `JavaSerialize` or a manual implementation.
-/// Skipped fields are initialized with `Default`; `with` adapters are unsupported.
+/// Skipped fields are initialized with `Default`. Adapted fields use `Adapter::deserialize_from`.
 #[proc_macro_derive(JavaDeserialize, attributes(java))]
 pub fn derive_java_deserialize(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

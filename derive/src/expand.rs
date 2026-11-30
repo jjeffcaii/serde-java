@@ -3,7 +3,7 @@ use crate::ty::{self, JavaTy};
 use proc_macro2::{Ident, Literal, Span, TokenStream};
 use quote::quote;
 use syn::spanned::Spanned;
-use syn::{Data, DataStruct, DeriveInput, Fields, GenericParam, Path, Type};
+use syn::{Data, DataStruct, DeriveInput, Fields, GenericParam, Path};
 
 struct Resolved {
     java_name: String,
@@ -19,19 +19,8 @@ struct Resolved {
 enum FieldSer {
     /// Straight through the Rust -> Java mapping table.
     Mapped(JavaTy),
-    /// Convert the borrowed field with `From`. For `Option<T>`, convert the
-    /// borrowed inner value and write Java null for `None`.
+    /// Write through an adapter, handling Java null for `Option<T>`.
     With { path: Path, is_option: bool },
-}
-
-/// Find the inner type of `Option<T>` for null handling on adapted fields.
-fn peel_option(ty: &Type) -> Option<&Type> {
-    let Type::Path(p) = ty else { return None };
-    let seg = p.path.segments.last()?;
-    if seg.ident != "Option" {
-        return None;
-    }
-    ty::single_generic_arg(ty, seg).ok()
 }
 
 /// The `FieldBuilder` call for an explicit `#[java(signature = "...")]`.
@@ -100,14 +89,8 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         // An adapted field gets its Java type from the explicit signature.
         let (ser, is_primitive, method) = match fa.with {
             Some(path) => {
-                let Some(sig) = &fa.signature else {
-                    return Err(syn::Error::new(
-                        path.span(),
-                        "`with` requires an explicit `#[java(signature = \"...\")]`: the Java \
-                         field type cannot be derived from the adapter",
-                    ));
-                };
-                let is_option = peel_option(&f.ty).is_some();
+                let sig = fa.signature.as_deref().expect("validated by parse_field");
+                let is_option = ty::peel_option(&f.ty).is_some();
                 (
                     FieldSer::With { path, is_option },
                     false,
@@ -198,7 +181,8 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     quote!(
                         match &#access {
                             ::std::option::Option::Some(__v) => {
-                                ::serde_java::JavaWriteable::write_to(&#path::from(__v), w)?;
+                                use ::serde_java::Adapter as _;
+                                #path::serialize_with(__v, w)?;
                             }
                             ::std::option::Option::None => {
                                 w.write(())?;
@@ -206,9 +190,10 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                         }
                     )
                 } else {
-                    quote!(
-                        ::serde_java::JavaWriteable::write_to(&#path::from(&#access), w)?;
-                    )
+                    quote!({
+                        use ::serde_java::Adapter as _;
+                        #path::serialize_with(&#access, w)?;
+                    })
                 });
             }
         }

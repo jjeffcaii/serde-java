@@ -118,7 +118,9 @@ Skipped fields consume no data and require `Default`.
 Supported fields include owned primitives, `String`, nested objects, their
 supported `Vec<T>` arrays, and `Option<T>` for nullable strings, objects and
 arrays. Borrowed fields, generic structures, nested options, nullable primitives,
-`with` adapters, inheritance, custom `readObject`, and general object
+inheritance, custom `readObject`, and general object
 references/cycles are unsupported. Class descriptors must match exactly; schema
 evolution and polymorphic fields are not supported. Unsupported object tokens
 return `InvalidData`.
+
+See [Derive with a custom adapter](DERIVE-WITH.md) for custom field conversions.

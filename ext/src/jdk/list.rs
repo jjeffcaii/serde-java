@@ -190,6 +190,24 @@ where
     }
 }
 
+impl<'a, T> Adapter for LinkedList<'a, T>
+where
+    T: 'static + JavaWriteable + JavaReadable<Item = T>,
+{
+    type Target = Vec<T>;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn Write>,
+    ) -> io::Result<()> {
+        LinkedList::from(input).write_to(w)
+    }
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        LinkedListOwned::<T>::read_from(r).map(|it| it.into())
+    }
+}
+
 static CLASS_OF_ARRAY_LIST: Lazy<Class> = Lazy::new(|| {
     Class::builder("java.util.ArrayList", 8683452581122892189)
         .flags(ClassFlags::SERIALIZABLE | ClassFlags::WRITE_METHOD)
@@ -441,7 +459,7 @@ mod tests {
     use super::*;
     use crate::testkit;
     use serde::Serialize;
-    use serde_java::{JavaReadableExt, JavaSerialize, JavaWriteableExt};
+    use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
     use std::io;
 
     fn init() {
@@ -561,7 +579,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, Serialize, JavaSerialize)]
+    #[derive(Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.ArrayListDemo",
         serial_version_uid = 3153513349080412905
@@ -606,6 +624,7 @@ mod tests {
             let actual = next.to_bytes()?;
 
             assert_eq!(expect, actual);
+            assert_eq!(next, ArrayListDemo::from_bytes(&expect)?);
         }
 
         Ok(())

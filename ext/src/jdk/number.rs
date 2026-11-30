@@ -143,7 +143,6 @@ macro_rules! define_number {
     };
 }
 
-
 define_number!(
     Byte,
     ByteInner,
@@ -216,9 +215,11 @@ define_number!(
 mod tests {
     use super::*;
 
+    use serde::Serialize;
+
     use crate::testkit;
 
-    use serde_java::JavaWriteableExt;
+    use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
     fn init() {
         pretty_env_logger::try_init_timed().ok();
@@ -345,6 +346,95 @@ mod tests {
         let actual = f.to_bytes()?;
 
         assert_eq!(expect, actual);
+
+        Ok(())
+    }
+
+    #[derive(Default, Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[java(
+        class = "com.example.NumberDemo",
+        serial_version_uid = -436687903444382902,
+    )]
+    struct NumberDemo {
+        #[java(
+            rename = "byteValue",
+            signature = "Ljava/lang/Byte;",
+            with = "crate::java::lang::Byte"
+        )]
+        #[serde(rename = "byteValue")]
+        byte_value: Option<i8>,
+
+        #[java(
+            rename = "shortValue",
+            signature = "Ljava/lang/Short;",
+            with = "crate::java::lang::Short"
+        )]
+        #[serde(rename = "shortValue")]
+        short_value: Option<i16>,
+
+        #[java(
+            rename = "intValue",
+            signature = "Ljava/lang/Integer;",
+            with = "crate::java::lang::Integer"
+        )]
+        #[serde(rename = "intValue")]
+        int_value: Option<i32>,
+
+        #[java(
+            rename = "longValue",
+            signature = "Ljava/lang/Long;",
+            with = "crate::java::lang::Long"
+        )]
+        #[serde(rename = "longValue")]
+        long_value: Option<i64>,
+
+        #[java(
+            rename = "floatValue",
+            signature = "Ljava/lang/Float;",
+            with = "crate::java::lang::Float"
+        )]
+        #[serde(rename = "floatValue")]
+        float_value: Option<f32>,
+
+        #[java(
+            rename = "doubleValue",
+            signature = "Ljava/lang/Double;",
+            with = "crate::java::lang::Double"
+        )]
+        #[serde(rename = "doubleValue")]
+        double_value: Option<f64>,
+    }
+
+    #[test]
+    fn test_number_demo() -> anyhow::Result<()> {
+        init();
+
+        for next in [
+            NumberDemo::default(),
+            NumberDemo {
+                byte_value: Some(1i8),
+                short_value: Some(2i16),
+                int_value: Some(3i32),
+                long_value: Some(4i64),
+                float_value: Some(5.5f32),
+                double_value: Some(6.66f64),
+            },
+        ] {
+            let expect = {
+                let json = serde_json::to_string(&next)?;
+                testkit::serialize(
+                    NumberDemo::class().name(),
+                    &["testdata/NumberDemo.java"],
+                    &json,
+                )?
+            };
+
+            let actual = next.to_bytes()?;
+            assert_eq!(expect, actual);
+            let parsed = NumberDemo::from_bytes(&actual)?;
+            info!("deserialized: {:?}", &parsed);
+            assert_eq!(next, parsed);
+        }
 
         Ok(())
     }

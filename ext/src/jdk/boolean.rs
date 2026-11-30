@@ -99,7 +99,7 @@ mod tests {
     use super::*;
     use crate::testkit;
     use serde::Serialize;
-    use serde_java::{JavaReadableExt, JavaSerialize, JavaWriteableExt};
+    use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
     fn init() {
         pretty_env_logger::try_init_timed().ok();
@@ -129,7 +129,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, Serialize, JavaSerialize)]
+    #[derive(Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.BooleanDemo",
         serial_version_uid = 3043629198327648182
@@ -168,6 +168,7 @@ mod tests {
 
             let actual = next.to_bytes()?;
             assert_eq!(expect, actual);
+            assert_eq!(next, BooleanDemo::from_bytes(&expect)?);
         }
 
         Ok(())

@@ -263,3 +263,13 @@ pub(crate) fn single_generic_arg<'a>(
     }
     Ok(first)
 }
+
+/// Find the inner type of an adapted `Option<T>` field for null handling.
+pub(crate) fn peel_option(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ty else { return None };
+    let seg = path.path.segments.last()?;
+    if seg.ident != "Option" {
+        return None;
+    }
+    single_generic_arg(ty, seg).ok()
+}

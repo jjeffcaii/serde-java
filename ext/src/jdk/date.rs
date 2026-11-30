@@ -122,7 +122,7 @@ impl Adapter for Date {
 mod tests {
     use super::*;
     use crate::testkit;
-    use serde_java::{JavaReadableExt, JavaSerialize, JavaWriteableExt};
+    use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
     use serde_json::json;
 
     fn init() {
@@ -151,7 +151,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, JavaSerialize)]
+    #[derive(Debug, PartialEq, Eq, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.DateDemo",
         serial_version_uid = 3088539499338478546
@@ -180,8 +180,9 @@ mod tests {
         };
 
         let actual = v.to_bytes()?;
-
         assert_eq!(expect, actual);
+
+        assert_eq!(v, DateDemo::from_bytes(&actual)?);
 
         Ok(())
     }

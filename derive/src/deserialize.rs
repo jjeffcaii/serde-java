@@ -54,12 +54,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             init.push(quote!(#ident: ::core::default::Default::default()));
             continue;
         }
-        if a.with.is_some() {
-            return Err(syn::Error::new(
-                f.span(),
-                "JavaDeserialize does not support `with` adapters",
-            ));
-        }
         fn owned(t: &Type) -> bool {
             match t {
                 Type::Reference(_) | Type::Slice(_) => false,
@@ -80,20 +74,40 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 "JavaDeserialize requires owned field types",
             ));
         }
-        let jt = ty::resolve(&f.ty)?;
-        if a.signature.is_some() && jt.is_primitive() {
-            return Err(syn::Error::new(
-                f.span(),
-                "`signature` cannot be applied to a primitive field",
-            ));
-        }
+        let (is_primitive, read) = if let Some(path) = a.with {
+            let read = quote!({
+                use ::serde_java::Adapter as _;
+                #path::deserialize_from(r)?
+            });
+            let read = if ty::peel_option(&f.ty).is_some() {
+                quote! {
+                    if r.read_null()? {
+                        ::core::option::Option::None
+                    } else {
+                        ::core::option::Option::Some(#read)
+                    }
+                }
+            } else {
+                read
+            };
+            (false, read)
+        } else {
+            let jt = ty::resolve(&f.ty)?;
+            if a.signature.is_some() && jt.is_primitive() {
+                return Err(syn::Error::new(
+                    f.span(),
+                    "`signature` cannot be applied to a primitive field",
+                ));
+            }
+            (jt.is_primitive(), read_expr(&jt))
+        };
         let name = a
             .rename
             .unwrap_or_else(|| ident.to_string().trim_start_matches("r#").to_owned());
         if !seen.insert(name.clone()) {
             return Err(syn::Error::new(f.span(), "duplicate Java field name"));
         }
-        resolved.push((!jt.is_primitive(), name, ident, &f.ty, read_expr(&jt)));
+        resolved.push((!is_primitive, name, ident, &f.ty, read));
         init.push(quote!(#ident));
     }
     resolved.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
