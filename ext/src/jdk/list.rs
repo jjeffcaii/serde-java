@@ -5,6 +5,7 @@ use serde_java::{
     JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::io::Write;
+use std::ops::Deref;
 use std::{fmt, io};
 
 static CLASS_OF_LINKED_LIST: Lazy<Class> = Lazy::new(|| {
@@ -25,6 +26,14 @@ impl<T> From<Vec<T>> for LinkedListOwned<T> {
 impl<T> Into<Vec<T>> for LinkedListOwned<T> {
     fn into(self) -> Vec<T> {
         self.0
+    }
+}
+
+impl<T> Deref for LinkedListOwned<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -253,6 +262,14 @@ impl<T> From<Vec<T>> for ArrayListOwned<T> {
 impl<T> Into<Vec<T>> for ArrayListOwned<T> {
     fn into(self) -> Vec<T> {
         self.0
+    }
+}
+
+impl<T> Deref for ArrayListOwned<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -502,7 +519,10 @@ mod tests {
         let actual = l.to_bytes()?;
 
         assert_eq!(expect, actual);
-        assert_eq!(LinkedListOwned::<String>::from_bytes(&expect)?.0, origin);
+        let deserialized = LinkedListOwned::<String>::from_bytes(&expect)?;
+        assert_eq!(deserialized.0, origin);
+
+        info!("deserialized: [{}]", deserialized.join(","));
 
         Ok(())
     }
@@ -574,7 +594,10 @@ mod tests {
         let actual = input.to_bytes()?;
 
         assert_eq!(expect, actual);
-        assert_eq!(ArrayListOwned::<String>::from_bytes(&actual)?.0, origin);
+        let deserialized = ArrayListOwned::<String>::from_bytes(&actual)?;
+        assert_eq!(deserialized.0, origin);
+
+        info!("deserialized: [{}]", deserialized.join(","));
 
         Ok(())
     }
