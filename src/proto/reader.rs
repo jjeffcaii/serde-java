@@ -4,12 +4,15 @@ use crate::proto::class::TypeCode;
 use crate::{Class, ClassFlags, Field, FieldKind};
 use byteorder::{BigEndian, ReadBytesExt};
 use hashbrown::HashMap;
+use std::any::Any;
 use std::io::{self, BufRead as _, Read as _};
 
 pub struct ObjectReader<R> {
     r: io::BufReader<R>,
     stab: HashMap<u32, AtomString>,
     ctab: HashMap<u32, Class>,
+    pub(crate) object_handles: HashMap<u32, Box<dyn Any + Send + Sync>>,
+    pub(crate) reference_read_failed: bool,
     next_handle: u32,
     blkmode: bool,
     block_remaining: usize,
@@ -34,6 +37,8 @@ where
             },
             stab: Default::default(),
             ctab: Default::default(),
+            object_handles: Default::default(),
+            reference_read_failed: false,
             next_handle: BASE_WIRE_HANDLE,
             blkmode: false,
             block_remaining: 0,
@@ -63,6 +68,7 @@ where
     /// Peeks at the next raw wire byte, including any block header.
     #[inline]
     pub fn peek(&mut self) -> io::Result<u8> {
+        self.check_reference_read()?;
         let buf = {
             let mut buf = self.r.buffer();
             if buf.is_empty() {
@@ -93,6 +99,7 @@ where
     /// Switches primitive reads between block payloads and raw stream bytes.
     /// Returns the previous mode. A partially consumed block must be read first.
     pub fn set_block_data_mode(&mut self, enabled: bool) -> io::Result<bool> {
+        self.check_reference_read()?;
         if !enabled && self.block_remaining != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -156,6 +163,7 @@ where
 
     #[inline]
     fn get_bytes<const N: usize>(&mut self) -> io::Result<[u8; N]> {
+        self.check_reference_read()?;
         let mut bytes = [0; N];
         if !self.blkmode {
             self.r.read_exact(&mut bytes)?;
@@ -180,6 +188,16 @@ where
             }
         }
         Ok(bytes)
+    }
+
+    fn check_reference_read(&self) -> io::Result<()> {
+        if self.reference_read_failed {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "object stream cannot continue after a reference read failed",
+            ));
+        }
+        Ok(())
     }
 
     #[inline]

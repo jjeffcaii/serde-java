@@ -189,24 +189,35 @@ where
     R: io::Read,
 {
     fn read(&mut self) -> io::Result<T> {
-        // Object markers and class descriptors are outside primitive blocks.
+        self.read_new_object::<T, _>(|_, _| ())
+            .map(|(value, ())| value)
+    }
+}
+
+impl<R: io::Read> ObjectReader<R> {
+    pub(crate) fn read_new_object<T, H>(
+        &mut self,
+        register: impl FnOnce(&mut Self, u32) -> H,
+    ) -> io::Result<(T, H)>
+    where
+        T: JavaObject + JavaDeserializable,
+    {
         self.with_block_data_mode(false, |r| {
             let class = r.begin_object()?;
             if class != T::class() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            // Reserve the object's handle before its fields allocate handles.
-            r.alloc_handle();
-
+            // Back-references in the class data can use this handle immediately.
+            let handle = r.alloc_handle();
+            let registered = register(r, handle);
             if class.flags().contains(ClassFlags::WRITE_METHOD) {
-                // The end marker belongs to this object's custom data.
                 r.with_block_data_mode(true, |r| {
                     let value = T::read_object(r)?;
                     r.end_custom_data()?;
-                    Ok(value)
+                    Ok((value, registered))
                 })
             } else {
-                T::read_object(r)
+                Ok((T::read_object(r)?, registered))
             }
         })
     }

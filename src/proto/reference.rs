@@ -1,14 +1,21 @@
-use super::{JavaObject, JavaSerializable, JavaWriteable, ObjectView, ObjectWriter};
+use super::flags::TC_REFERENCE;
+use super::{
+    JavaDeserializable, JavaObject, JavaReadable, JavaSerializable, JavaWriteable, ObjectReader,
+    ObjectView, ObjectWriter,
+};
 use crate::Class;
-use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use parking_lot::{
+    MappedRwLockReadGuard, MappedRwLockWriteGuard, RwLock, RwLockReadGuard, RwLockWriteGuard,
+};
 use std::any::Any;
-use std::fmt;
-use std::io;
-use std::io::Read;
-use std::ops::Deref;
 use std::sync::Arc;
+use std::{fmt, io};
 
-pub struct Reference<T>(pub(crate) Arc<RwLock<T>>);
+/// A shared Java object. Read objects that need shared identity (including
+/// cycle roots) as `Reference<T>` throughout the stream.
+///
+/// Strong reference cycles must be broken explicitly to release their objects.
+pub struct Reference<T>(Arc<RwLock<Option<T>>>);
 
 impl<T> fmt::Debug for Reference<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -27,7 +34,7 @@ impl<T> fmt::Display for Reference<T> {
 impl<T> Reference<T> {
     #[inline]
     pub fn new(t: T) -> Self {
-        Self(Arc::new(RwLock::new(t)))
+        Self(Arc::new(RwLock::new(Some(t))))
     }
 
     pub fn id(&self) -> ReferenceID {
@@ -41,27 +48,30 @@ impl<T> Reference<T> {
     }
 
     #[inline]
-    pub fn borrow(&self) -> RwLockReadGuard<'_, T> {
-        self.0.read()
+    /// Panics if called on a back-reference whose object is still being read.
+    pub fn borrow(&self) -> MappedRwLockReadGuard<'_, T> {
+        RwLockReadGuard::map(self.0.read(), |value| {
+            value.as_ref().expect("reference is not initialized")
+        })
     }
 
     #[inline]
-    pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, T> {
-        self.0.write()
+    /// Panics if called on a back-reference whose object is still being read.
+    pub fn borrow_mut(&self) -> MappedRwLockWriteGuard<'_, T> {
+        RwLockWriteGuard::map(self.0.write(), |value| {
+            value.as_mut().expect("reference is not initialized")
+        })
+    }
+
+    /// Returns whether both references point to the same object.
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
 impl<T> From<T> for Reference<T> {
     fn from(value: T) -> Self {
         Self::new(value)
-    }
-}
-
-impl<T> Deref for Reference<T> {
-    type Target = Arc<RwLock<T>>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
     }
 }
 
@@ -77,11 +87,11 @@ where
     T: JavaSerializable + JavaObject + 'static,
 {
     fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
-        // Self-referential graphs (see `test_reference`) recurse back into this same
-        // lock while the outer read guard below is still held. parking_lot supports
-        // that as long as no writer is queued in between, which never happens here
-        // since serialization is single-threaded and only ever takes read locks.
-        let borrowed = &*self.0.read();
+        // A back-reference can reach this lock again while its object is being written.
+        let guard = self.0.read_recursive();
+        let borrowed = guard.as_ref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "reference is not initialized")
+        })?;
 
         // 1. write reference key directly for T:Key
         if let Some(k) = (borrowed as &dyn Any).downcast_ref::<ReferenceID>() {
@@ -106,6 +116,49 @@ where
     }
 }
 
+impl<T: JavaObject> JavaObject for Reference<T> {
+    fn class() -> Class {
+        T::class()
+    }
+}
+
+impl<T> JavaReadable for Reference<T>
+where
+    T: JavaObject + JavaDeserializable + Send + Sync + 'static,
+{
+    type Item = Self;
+
+    fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        let result = r.with_block_data_mode(false, |r| {
+            if r.peek()? == TC_REFERENCE {
+                r.advance(1)?;
+                let handle = r.get_u32()?;
+                return r
+                    .object_handles
+                    .get(&handle)
+                    .and_then(|object| object.downcast_ref::<Self>())
+                    .cloned()
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidData, "invalid object reference")
+                    });
+            }
+
+            let (value, reference) = r.read_new_object::<T, _>(|r, handle| {
+                let reference = Self(Arc::new(RwLock::new(None)));
+                r.object_handles.insert(handle, Box::new(reference.clone()));
+                reference
+            })?;
+            *reference.0.write() = Some(value);
+            Ok(reference)
+        });
+        if result.is_err() {
+            r.reference_read_failed = true;
+            r.object_handles.clear();
+        }
+        result
+    }
+}
+
 pub struct ReferenceID(usize);
 
 impl JavaObject for ReferenceID {
@@ -124,8 +177,8 @@ impl JavaSerializable for ReferenceID {
 mod tests {
     use super::*;
     use crate::{
-        Class, Field, JavaObject, JavaSerializable, JavaWriteable, JavaWriteableExt, ObjectWriter,
-        Writer,
+        Class, Field, JavaObject, JavaReadableExt, JavaSerializable, JavaWriteable,
+        JavaWriteableExt, ObjectWriter, Reader, Writer,
     };
     use anyhow::Result;
     use once_cell::sync::Lazy;
@@ -165,6 +218,20 @@ mod tests {
             }
 
             Ok(())
+        }
+    }
+
+    impl JavaDeserializable for RefDemo {
+        fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+            Ok(Self {
+                id: r.read()?,
+                data: r.read()?,
+                link: if r.read_null()? {
+                    None
+                } else {
+                    Some(Reference::read_from(r)?)
+                },
+            })
         }
     }
 
@@ -218,6 +285,71 @@ mod tests {
 
         assert_eq!(actual, raw);
 
+        let decoded = Reference::<RefDemo>::from_bytes(&actual)?;
+        let link = decoded.borrow_mut().link.take().unwrap();
+        assert!(decoded.ptr_eq(&link));
+        assert_eq!(decoded.borrow().id, 72623859790382856);
+        assert_eq!(decoded.borrow().data, "foobar");
+        r.borrow_mut().link = None;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_reference_reuses_completed_object() -> io::Result<()> {
+        let original = Reference::new(RefDemo {
+            id: 1,
+            link: None,
+            data: String::new(),
+        });
+        let mut bytes = Vec::new();
+        {
+            let mut writer = ObjectWriter::new(&mut bytes as &mut dyn io::Write)?;
+            original.write_to(&mut writer)?;
+            original.write_to(&mut writer)?;
+        }
+        let mut reader = ObjectReader::new(bytes.as_slice())?;
+        let first = Reference::<RefDemo>::read_from(&mut reader)?;
+        let second = Reference::<RefDemo>::read_from(&mut reader)?;
+        assert!(first.ptr_eq(&second));
+        first.borrow_mut().id = 2;
+        assert_eq!(second.borrow().id, 2);
+
+        // An object read by value has no shared Rust object behind its handle.
+        let mut reader = ObjectReader::new(bytes.as_slice())?;
+        RefDemo::read_from(&mut reader)?;
+        let error = Reference::<RefDemo>::read_from(&mut reader).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            reader.peek().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_reference_decodes_mutual_cycle() -> io::Result<()> {
+        let first = Reference::new(RefDemo {
+            id: 1,
+            link: None,
+            data: "first".into(),
+        });
+        let second = Reference::new(RefDemo {
+            id: 2,
+            link: Some(first.clone()),
+            data: "second".into(),
+        });
+        first.borrow_mut().link = Some(second);
+        let bytes = first.to_bytes()?;
+        first.borrow_mut().link = None;
+
+        let first = Reference::<RefDemo>::from_bytes(&bytes)?;
+        let second = first.borrow_mut().link.take().unwrap();
+        let back_reference = second.borrow_mut().link.take().unwrap();
+        assert_eq!(second.borrow().id, 2);
+        assert!(first.ptr_eq(&back_reference));
+        assert!(!first.ptr_eq(&second));
         Ok(())
     }
 }
