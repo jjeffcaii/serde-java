@@ -1,8 +1,8 @@
-use super::misc::write_boxed;
+use super::misc::{read_boxed, write_boxed};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Adapter, Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectReader,
-    ObjectWriter,
+    Adapter, Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
+    JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::collections::HashMap as StdHashMap;
 use std::hash::Hash;
@@ -92,6 +92,45 @@ where
         }
 
         Ok(())
+    }
+}
+
+impl<K, V> JavaFieldsDeserializable for HashMapOwned<K, V> {
+    type Fields = (f32, i32);
+
+    fn read_fields<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Fields> {
+        let load_factor = r.read()?;
+        let threshold = r.read()?;
+        Ok((load_factor, threshold))
+    }
+}
+
+impl<K, V> JavaDeserializable for HashMapOwned<K, V>
+where
+    K: 'static + JavaReadable<Item = K> + Eq + Hash,
+    V: 'static + JavaReadable<Item = V>,
+{
+    fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        let (load_factor, threshold) = Self::default_read_object(r)?;
+        let capacity = r.read()?;
+        let size: i32 = r.read()?;
+        if size < 0 || load_factor.is_nan() || load_factor <= 0.0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+
+        let mut inner = StdHashMap::new();
+        for _ in 0..size {
+            let key = read_boxed(r)?;
+            let value = read_boxed(r)?;
+            inner.insert(key, value);
+        }
+
+        Ok(Self {
+            capacity,
+            load_factor,
+            threshold,
+            inner,
+        })
     }
 }
 
@@ -287,8 +326,8 @@ where
 
 impl<'a, K, V> Adapter for HashMap<'a, K, V>
 where
-    K: 'static + JavaWriteable + Eq + Hash,
-    V: 'static + JavaWriteable,
+    K: 'static + JavaWriteable + JavaReadable<Item = K> + Eq + Hash,
+    V: 'static + JavaWriteable + JavaReadable<Item = V>,
 {
     type Target = StdHashMap<K, V>;
 
@@ -299,8 +338,8 @@ where
         HashMap::from(input).write_to(w)
     }
 
-    fn deserialize_from<R: io::Read>(_r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
-        unimplemented!("deserialize hashmap is unimplemented!")
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        HashMapOwned::<K, V>::read_from(r).map(Into::into)
     }
 }
 
@@ -324,7 +363,7 @@ mod tests {
     use super::*;
     use crate::testkit::serialize as tkser;
     use serde::Serialize;
-    use serde_java::{JavaSerialize, JavaWriteableExt};
+    use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
     fn init() {
         pretty_env_logger::try_init_timed().ok();
@@ -347,6 +386,7 @@ mod tests {
             let expect = { tkser("java.util.HashMap", &[], "{}")? };
             let actual = HashMap::from(&empty).to_bytes()?;
             assert_eq!(expect, actual);
+            assert!(HashMapOwned::<String, String>::from_bytes(&expect)?.is_empty());
         }
 
         {
@@ -366,12 +406,15 @@ mod tests {
             let actual = m.to_bytes()?;
 
             assert_eq!(expect, actual);
+            let decoded = HashMapOwned::<String, String>::from_bytes(&expect)?;
+            assert_eq!(*decoded, origin);
+            assert_eq!(decoded.to_bytes()?, expect);
         }
 
         Ok(())
     }
 
-    #[derive(Debug, Serialize, JavaSerialize)]
+    #[derive(Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(class="com.example.HashMapDemo",serial_version_uid=-5707132217429457092)]
     struct HashMapDemo {
         #[java(signature = "Ljava/util/Map;", with = "crate::java::util::HashMap")]
@@ -416,6 +459,7 @@ mod tests {
         let actual = input.to_bytes()?;
 
         assert_eq!(expect, actual);
+        assert_eq!(input, HashMapDemo::from_bytes(&expect)?);
 
         Ok(())
     }
@@ -443,6 +487,9 @@ mod tests {
             "aced0005737200116a6176612e7574696c2e486173684d61700507dac1c31660d103000246000a6c6f6164466163746f724900097468726573686f6c6478703f4000000000000c77080000001000000001740003666f6f7371007e00003f4000000000000c77080000001000000001740003626172737200116a6176612e6c616e672e496e746567657212e2a0a4f781873802000149000576616c7565787200106a6176612e6c616e672e4e756d62657286ac951d0b94e08b02000078700000006f7878",
             hex::encode(&raw),
         );
+
+        let decoded = HashMapOwned::<String, HashMapOwned<String, i32>>::from_bytes(&raw)?;
+        assert_eq!(decoded["foo"]["bar"], 111);
 
         Ok(())
     }
