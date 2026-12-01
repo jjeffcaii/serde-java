@@ -508,7 +508,7 @@ impl Adapter for StringArray {
     }
 }
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Tags", serial_version_uid = 11)]
 struct DerivedTags {
     id: i32,
@@ -571,7 +571,7 @@ fn test_derive_with_adapter_declares_signature() {
 
 // ---- with = "..." combined with Option<T> ----
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.OptionalTags", serial_version_uid = 12)]
 struct OptionalTags {
     id: i32,

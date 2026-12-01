@@ -80,9 +80,9 @@ macro_rules! define_number {
             }
         }
 
-        impl Into<$prim> for $name {
-            fn into(self) -> $prim {
-                let (l, _) = self.0.into();
+        impl From<$name> for $prim {
+            fn from(value: $name) -> Self {
+                let (l, _) = value.0.into();
                 l.0
             }
         }
@@ -350,7 +350,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Default, Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[derive(Clone, Default, Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.NumberDemo",
         serial_version_uid = -436687903444382902,

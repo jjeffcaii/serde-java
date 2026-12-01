@@ -326,8 +326,8 @@ where
 
 impl<'a, K, V> Adapter for HashMap<'a, K, V>
 where
-    K: 'static + JavaWriteable + JavaReadable<Item = K> + Eq + Hash,
-    V: 'static + JavaWriteable + JavaReadable<Item = V>,
+    K: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = K> + Eq + Hash,
+    V: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = V>,
 {
     type Target = StdHashMap<K, V>;
 
@@ -414,7 +414,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[derive(Clone, Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(class="com.example.HashMapDemo",serial_version_uid=-5707132217429457092)]
     struct HashMapDemo {
         #[java(signature = "Ljava/util/Map;", with = "crate::java::util::HashMap")]

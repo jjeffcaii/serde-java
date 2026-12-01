@@ -11,8 +11,8 @@ use std::any::Any;
 use std::sync::Arc;
 use std::{fmt, io};
 
-/// A shared Java object. Read objects that need shared identity (including
-/// cycle roots) as `Reference<T>` throughout the stream.
+/// A shared Java object. Use `Reference<T>` for fields that need shared
+/// identity and for back-references to objects still being decoded.
 ///
 /// Strong reference cycles must be broken explicitly to release their objects.
 pub struct Reference<T>(Arc<RwLock<Option<T>>>);
@@ -122,25 +122,50 @@ impl<T: JavaObject> JavaObject for Reference<T> {
     }
 }
 
-impl<T> JavaReadable for Reference<T>
+impl<T> Reference<T>
 where
     T: JavaObject + JavaDeserializable + Send + Sync + 'static,
 {
-    type Item = Self;
+    pub(crate) fn read_owned<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<T>
+    where
+        T: Clone,
+    {
+        Self::read_with(
+            r,
+            |reference, value| {
+                let cached = value.clone();
+                *reference.0.write() = Some(cached);
+                value
+            },
+            |reference| {
+                reference.0.read().as_ref().cloned().ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "object reference is not initialized",
+                    )
+                })
+            },
+        )
+    }
 
-    fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+    fn read_with<R: io::Read, U>(
+        r: &mut ObjectReader<R>,
+        finish: impl FnOnce(Self, T) -> U,
+        resolve: impl FnOnce(Self) -> io::Result<U>,
+    ) -> io::Result<U> {
         let result = r.with_block_data_mode(false, |r| {
             if r.peek()? == TC_REFERENCE {
                 r.advance(1)?;
                 let handle = r.get_u32()?;
-                return r
+                let reference = r
                     .object_handles
                     .get(&handle)
                     .and_then(|object| object.downcast_ref::<Self>())
                     .cloned()
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::InvalidData, "invalid object reference")
-                    });
+                    })?;
+                return resolve(reference);
             }
 
             let (value, reference) = r.read_new_object::<T, _>(|r, handle| {
@@ -148,14 +173,31 @@ where
                 r.object_handles.insert(handle, Box::new(reference.clone()));
                 reference
             })?;
-            *reference.0.write() = Some(value);
-            Ok(reference)
+            Ok(finish(reference, value))
         });
         if result.is_err() {
             r.reference_read_failed = true;
             r.object_handles.clear();
         }
         result
+    }
+}
+
+impl<T> JavaReadable for Reference<T>
+where
+    T: JavaObject + JavaDeserializable + Send + Sync + 'static,
+{
+    type Item = Self;
+
+    fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        Self::read_with(
+            r,
+            |reference, value| {
+                *reference.0.write() = Some(value);
+                reference
+            },
+            Ok,
+        )
     }
 }
 
@@ -184,6 +226,7 @@ mod tests {
     use once_cell::sync::Lazy;
     use std::io;
 
+    #[derive(Clone)]
     struct RefDemo {
         id: i64,
         link: Option<Reference<RefDemo>>,
@@ -305,8 +348,9 @@ mod tests {
         let mut bytes = Vec::new();
         {
             let mut writer = ObjectWriter::new(&mut bytes as &mut dyn io::Write)?;
-            original.write_to(&mut writer)?;
-            original.write_to(&mut writer)?;
+            for _ in 0..3 {
+                original.write_to(&mut writer)?;
+            }
         }
         let mut reader = ObjectReader::new(bytes.as_slice())?;
         let first = Reference::<RefDemo>::read_from(&mut reader)?;
@@ -314,16 +358,15 @@ mod tests {
         assert!(first.ptr_eq(&second));
         first.borrow_mut().id = 2;
         assert_eq!(second.borrow().id, 2);
+        assert_eq!(RefDemo::read_from(&mut reader)?.id, 2);
 
-        // An object read by value has no shared Rust object behind its handle.
+        // The owned value and the handle's cached value are separate.
         let mut reader = ObjectReader::new(bytes.as_slice())?;
-        RefDemo::read_from(&mut reader)?;
-        let error = Reference::<RefDemo>::read_from(&mut reader).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert_eq!(
-            reader.peek().unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
+        let mut owned = RefDemo::read_from(&mut reader)?;
+        owned.id = 3;
+        assert_eq!(RefDemo::read_from(&mut reader)?.id, 1);
+        let shared = Reference::<RefDemo>::read_from(&mut reader)?;
+        assert_eq!(shared.borrow().id, 1);
 
         Ok(())
     }

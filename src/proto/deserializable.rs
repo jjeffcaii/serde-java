@@ -1,4 +1,4 @@
-use super::reader::ObjectReader;
+use super::{Reference, reader::ObjectReader};
 use crate::astr::AtomString;
 use crate::{Class, ClassFlags, JavaObject};
 use std::io;
@@ -66,8 +66,9 @@ pub trait JavaDeserializable: Sized {
 
 /// Reads a value from an existing [`ObjectReader`].
 ///
-/// Types implementing [`JavaObject`] and [`JavaDeserializable`] get this
-/// implementation automatically.
+/// Object types implementing [`JavaObject`] and [`JavaDeserializable`] can be
+/// read by value with `Clone + Send + Sync + 'static`. A Java back-reference
+/// clones its decoded target. Use [`Reference<T>`] to preserve shared identity.
 pub trait JavaReadable {
     /// The value produced by the read.
     type Item;
@@ -85,7 +86,7 @@ pub trait JavaReadableExt<T> {
     fn from_bytes(bytes: &[u8]) -> io::Result<T>;
 }
 
-impl<T: JavaDeserializable + JavaObject> JavaReadable for T {
+impl<T: JavaDeserializable + JavaObject + Clone + Send + Sync + 'static> JavaReadable for T {
     type Item = T;
 
     fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Item> {
@@ -185,12 +186,11 @@ where
 
 impl<R, T> Reader<T> for ObjectReader<R>
 where
-    T: JavaObject + JavaDeserializable,
+    T: JavaObject + JavaDeserializable + Clone + Send + Sync + 'static,
     R: io::Read,
 {
     fn read(&mut self) -> io::Result<T> {
-        self.read_new_object::<T, _>(|_, _| ())
-            .map(|(value, ())| value)
+        Reference::<T>::read_owned(self)
     }
 }
 
@@ -275,7 +275,7 @@ impl<R: io::Read> Reader<isize> for ObjectReader<R> {
 
 impl<R, T> ArrayReader<T> for ObjectReader<R>
 where
-    T: JavaObject + JavaDeserializable,
+    T: JavaObject + JavaDeserializable + Clone + Send + Sync + 'static,
     R: io::Read,
 {
     fn read_all(&mut self) -> io::Result<Vec<T>> {

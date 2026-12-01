@@ -1,5 +1,5 @@
 //! The same `com.example.User` stream as `example.rs`, written with
-//! `#[derive(JavaSerialize, JavaDeserialize)]` instead of hand-written impls.
+//! `#[derive(Clone, JavaSerialize, JavaDeserialize)]` instead of hand-written impls.
 //! Also demonstrates round trips for nested objects, arrays, and nullable fields.
 //!
 //! Both examples target `example.java` and produce byte-identical output. Note that the fields
@@ -9,7 +9,7 @@
 
 use serde_java::*;
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.User", serial_version_uid = 4956385333250593913)]
 struct User {
     id: i64,
@@ -20,7 +20,7 @@ struct User {
     ext2: ExtInfo,
 }
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Address", serial_version_uid = -4433675896693646393)]
 struct Address {
     country: String,
@@ -77,7 +77,7 @@ struct Bang {
 
 // `rename` determines the Java field name and wire order. `skip` fields are
 // omitted from the stream and initialized with Default during deserialization.
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Profile", serial_version_uid = 1)]
 struct Profile {
     #[java(rename = "displayName")]

@@ -62,7 +62,7 @@ Describe the Java class in Rust and round-trip an instance. This example uses th
 ```rust
 use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Debug, Clone, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Demo", serial_version_uid = 5151422842377556126)]
 struct Demo {
     i: i32,
@@ -380,7 +380,7 @@ Use `with` to keep a Rust field type such as `Vec<String>` while writing and rea
 ```rust
 use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Debug, Clone, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "com.example.Payload", serial_version_uid = 3153513349080412905)]
 struct Payload {
     id: i64,
@@ -435,6 +435,10 @@ object identity across writes. Manual implementations can provide an identity ke
 `JavaSerializable::virtual_ptr()`. The writer also emits back-references for repeated strings and class descriptors.
 See the [`Throwable` fixture test](ext/src/jdk/exceptions/throwable.rs) for a self-referencing cause.
 
+Reading an object by value requires `Clone + Send + Sync + 'static`. The reader caches a clone of
+each new object and clones the cached value when a back-reference is read by value. A back-reference
+to an object still being decoded returns `InvalidData` when read by value.
+
 Use `Reference::<T>::from_bytes(&bytes)` via `JavaReadableExt` to read a shared root object, or
 `Reference::<T>::read_from(&mut reader)` via `JavaReadable` to read from an existing stream.
 Use `Reference<T>` for fields that can point back to shared objects. During decoding, a back-reference
@@ -454,8 +458,8 @@ cargo test -p serde-java-ext
 
 ## Limitations
 
-- Reading objects requires a matching class descriptor. Object back-references require that their targets
-  were read as `Reference<T>`. Polymorphic fields and Java schema evolution are outside the reader's supported scope.
+- Reading objects requires a matching class descriptor. Polymorphic fields and Java schema evolution
+  are outside the reader's supported scope.
 - Derive handles default field serialization. Superclass chains and custom `writeObject` or `readObject` methods
   require manual implementations.
 

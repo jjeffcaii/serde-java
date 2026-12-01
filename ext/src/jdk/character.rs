@@ -33,9 +33,9 @@ impl From<&char> for Character {
     }
 }
 
-impl Into<char> for Character {
-    fn into(self) -> char {
-        self.0
+impl From<Character> for char {
+    fn from(value: Character) -> Self {
+        value.0
     }
 }
 
@@ -63,7 +63,7 @@ impl JavaFieldsDeserializable for Character {
     where
         R: io::Read,
     {
-        Ok(r.read()?)
+        r.read()
     }
 }
 
@@ -115,7 +115,7 @@ mod test {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Eq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(class="com.example.CharacterDemo",serial_version_uid=-1413488344517812718)]
     struct CharacterDemo {
         #[java(

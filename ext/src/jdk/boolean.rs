@@ -21,9 +21,9 @@ impl fmt::Display for Boolean {
     }
 }
 
-impl Into<bool> for Boolean {
-    fn into(self) -> bool {
-        self.0
+impl From<Boolean> for bool {
+    fn from(value: Boolean) -> Self {
+        value.0
     }
 }
 
@@ -128,7 +128,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[derive(Clone, Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.BooleanDemo",
         serial_version_uid = 3043629198327648182

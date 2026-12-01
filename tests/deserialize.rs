@@ -1,7 +1,7 @@
 #![cfg(feature = "derive")]
 use serde_java::*;
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "Fixture", serial_version_uid = 1)]
 struct Fixture {
     values: Vec<i32>,
@@ -37,7 +37,7 @@ fn test_jvm_fixture() {
     assert!(Fixture::from_bytes(&bytes[..bytes.len() - 1]).is_err());
 }
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "Nested", serial_version_uid = 2)]
 struct Nested {
     child: Option<Fixture>,
@@ -96,7 +96,7 @@ fn test_nested_arrays_and_nullable_fields() {
     );
 }
 
-#[derive(JavaDeserialize)]
+#[derive(Clone, JavaDeserialize)]
 #[java(class = "Manual", serial_version_uid = 1)]
 struct Manual {
     #[java(skip)]
@@ -134,17 +134,25 @@ fn test_invalid_array_and_object_tokens() {
     let result: std::io::Result<Vec<i32>> = reader.read_all();
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
 
-    for token in [0x70, 0x71, 0x75] {
-        // null, reference, array in an object position
-        let bytes = [0xac, 0xed, 0, 5, token];
+    for bytes in [
+        &[0xac, 0xed, 0, 5, 0x70][..],                // null
+        &[0xac, 0xed, 0, 5, 0x71, 0, 0x7e, 0, 0][..], // unknown handle
+        &[0xac, 0xed, 0, 5, 0x75][..],                // array
+    ] {
         assert_eq!(
-            Fixture::from_bytes(&bytes).unwrap_err().kind(),
+            Fixture::from_bytes(bytes).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
     }
+    assert_eq!(
+        Fixture::from_bytes(&[0xac, 0xed, 0, 5, 0x71])
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
 }
 
-#[derive(Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+#[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
 #[java(class = "Scalars", serial_version_uid = 1)]
 struct Scalars {
     boolean: bool,

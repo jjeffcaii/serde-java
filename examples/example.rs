@@ -2,7 +2,7 @@ use once_cell::sync::Lazy;
 use serde_java::*;
 use std::io;
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct User {
     id: i64,
     name: String,
@@ -12,7 +12,7 @@ struct User {
     ext2: ExtInfo,
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct Address {
     country: String,
     city: String,

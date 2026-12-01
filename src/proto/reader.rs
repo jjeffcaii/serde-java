@@ -554,7 +554,7 @@ mod tests {
     fn test_default_read_object_between_block_data() -> Result<()> {
         use crate::{ClassFlags, JavaReadable};
 
-        #[derive(Debug, PartialEq)]
+        #[derive(Clone, Debug, PartialEq)]
         struct BlockFixture(i32, i32, String, u8);
 
         impl JavaObject for BlockFixture {

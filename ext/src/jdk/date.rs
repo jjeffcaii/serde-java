@@ -27,15 +27,15 @@ impl From<&u64> for Date {
     }
 }
 
-impl Into<u64> for Date {
-    fn into(self) -> u64 {
-        self.0
+impl From<Date> for u64 {
+    fn from(value: Date) -> Self {
+        value.0
     }
 }
 
-impl Into<SystemTime> for Date {
-    fn into(self) -> SystemTime {
-        SystemTime::UNIX_EPOCH + time::Duration::from_millis(self.0)
+impl From<Date> for SystemTime {
+    fn from(value: Date) -> Self {
+        SystemTime::UNIX_EPOCH + time::Duration::from_millis(value.0)
     }
 }
 
@@ -94,7 +94,7 @@ impl JavaDeserializable for Date {
     where
         R: io::Read,
     {
-        let _fields = Self::default_read_object(r)?;
+        Self::default_read_object(r)?;
 
         let unix_millis: u64 = r.read()?;
         Ok(Self(unix_millis))
@@ -149,7 +149,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Eq, JavaSerialize, JavaDeserialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.DateDemo",
         serial_version_uid = 3088539499338478546

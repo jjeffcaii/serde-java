@@ -95,7 +95,7 @@ mod tests {
         pretty_env_logger::try_init_timed().ok();
     }
 
-    #[derive(Debug, Eq, PartialEq, Serialize)]
+    #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
     struct Demo {
         i: i32,
         message: String,
@@ -143,7 +143,7 @@ mod tests {
         }
     }
 
-    #[derive(Serialize)]
+    #[derive(Clone, Serialize)]
     struct Address {
         city: String,
     }
@@ -189,7 +189,7 @@ mod tests {
         }
     }
 
-    #[derive(Serialize)]
+    #[derive(Clone, Serialize)]
     struct Order {
         id: i32,
         address: Address,
@@ -336,7 +336,7 @@ mod tests {
         input.strip_prefix("ENCRYPT_")
     }
 
-    #[derive(Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
     struct CustomPojo1 {
         username: String,
         password: String, // transient
@@ -441,7 +441,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
     struct CustomPojo2 {
         username: String,
         password: String, // transient
@@ -545,7 +545,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
     struct CustomPojo3 {
         username: String,
         password: String, // transient

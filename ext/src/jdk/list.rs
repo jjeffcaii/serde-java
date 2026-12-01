@@ -22,9 +22,9 @@ impl<T> From<Vec<T>> for LinkedListOwned<T> {
     }
 }
 
-impl<T> Into<Vec<T>> for LinkedListOwned<T> {
-    fn into(self) -> Vec<T> {
-        self.0
+impl<T> From<LinkedListOwned<T>> for Vec<T> {
+    fn from(value: LinkedListOwned<T>) -> Self {
+        value.0
     }
 }
 
@@ -158,13 +158,13 @@ impl<'a, T> From<&'a [T]> for LinkedList<'a, T> {
     }
 }
 
-impl<'a, T> Into<Vec<T>> for LinkedList<'a, T>
+impl<'a, T> From<LinkedList<'a, T>> for Vec<T>
 where
     T: Clone,
 {
-    fn into(self) -> Vec<T> {
-        let mut v = Vec::with_capacity(self.0.len());
-        for next in self.0 {
+    fn from(value: LinkedList<'a, T>) -> Self {
+        let mut v = Vec::with_capacity(value.0.len());
+        for next in value.0 {
             v.push(Clone::clone(next));
         }
         v
@@ -200,7 +200,7 @@ where
 
 impl<'a, T> Adapter for LinkedList<'a, T>
 where
-    T: 'static + JavaWriteable + JavaReadable<Item = T>,
+    T: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = T>,
 {
     type Target = Vec<T>;
 
@@ -258,9 +258,9 @@ impl<T> From<Vec<T>> for ArrayListOwned<T> {
     }
 }
 
-impl<T> Into<Vec<T>> for ArrayListOwned<T> {
-    fn into(self) -> Vec<T> {
-        self.0
+impl<T> From<ArrayListOwned<T>> for Vec<T> {
+    fn from(value: ArrayListOwned<T>) -> Self {
+        value.0
     }
 }
 
@@ -374,19 +374,19 @@ impl<'a, T> From<&'a [T]> for ArrayList<'a, T> {
     }
 }
 
-impl<'a, T> Into<&'a [T]> for ArrayList<'a, T> {
-    fn into(self) -> &'a [T] {
-        self.0
+impl<'a, T> From<ArrayList<'a, T>> for &'a [T] {
+    fn from(value: ArrayList<'a, T>) -> Self {
+        value.0
     }
 }
 
-impl<'a, T> Into<Vec<T>> for ArrayList<'a, T>
+impl<'a, T> From<ArrayList<'a, T>> for Vec<T>
 where
     T: Clone,
 {
-    fn into(self) -> Vec<T> {
-        let mut v = Vec::with_capacity(self.0.len());
-        for next in self.0 {
+    fn from(value: ArrayList<'a, T>) -> Self {
+        let mut v = Vec::with_capacity(value.0.len());
+        for next in value.0 {
             v.push(Clone::clone(next));
         }
         v
@@ -423,7 +423,7 @@ where
 
 impl<'a, T> Adapter for ArrayList<'a, T>
 where
-    T: 'static + JavaWriteable + JavaReadable<Item = T>,
+    T: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = T>,
 {
     type Target = Vec<T>;
 
@@ -442,7 +442,7 @@ where
 static CLASS_OF_EMPTY_LIST: Lazy<Class> =
     Lazy::new(|| Class::builder("java.util.Collections$EmptyList", 8842843931221139166).build());
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct EmptyList;
 
 impl JavaObject for EmptyList {
@@ -601,7 +601,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[derive(Clone, Debug, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(
         class = "com.example.ArrayListDemo",
         serial_version_uid = 3153513349080412905
