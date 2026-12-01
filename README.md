@@ -44,16 +44,20 @@ Given this Java class:
 package com.example;
 
 import java.io.Serializable;
+import java.util.List;
 
 public class Demo implements Serializable {
   private static final long serialVersionUID = 5151422842377556126L;
 
   private int i;
+  private Boolean enabled;
   private String message;
+  private List<String> names;
 }
 ```
 
-Describe the Java class in Rust and round-trip an instance.
+Describe the Java class in Rust and round-trip an instance. This example uses the
+`serde-java-ext` dependency for the `ArrayList` adapter.
 
 ```rust
 use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
@@ -62,11 +66,20 @@ use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableE
 #[java(class = "com.example.Demo", serial_version_uid = 5151422842377556126)]
 struct Demo {
     i: i32,
+    #[java(signature = "Ljava/lang/Boolean;", with = "serde_java_ext::java::lang::Boolean")]
+    enabled: bool,
     message: String,
+    #[java(signature = "Ljava/util/List;", with = "serde_java_ext::java::util::ArrayList")]
+    names: Vec<String>,
 }
 
 fn main() -> std::io::Result<()> {
-    let demo = Demo { i: 42, message: "helloWorld".to_string() };
+    let demo = Demo {
+        i: 42,
+        enabled: true,
+        message: String::from("helloWorld"),
+        names: vec![String::from("Ada"), String::from("Grace")],
+    };
 
     let bytes = demo.to_bytes()?;
     assert_eq!(Demo::from_bytes(&bytes)?, demo);
@@ -76,27 +89,18 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-`bytes` is exactly what a JVM writes for the same object:
-
-```
-aced0005                                          // stream header
-73 72 0010 636f6d2e6578616d706c652e44656d6f       // TC_OBJECT, TC_CLASSDESC, "com.example.Demo"
-477d87c81fbf509e 02 0002                          // serialVersionUID, SC_SERIALIZABLE, 2 fields
-49 0001 69                                        // int i
-4c 0007 6d657373616765 7400124c6a…537472696e673b  // String message, "Ljava/lang/String;"
-78 70                                             // TC_ENDBLOCKDATA, null superclass
-0000002a 74000a68656c6c6f576f726c64               // 42, "helloWorld"
-```
-
-Feed that to an `ObjectInputStream` and you get a real `com.example.Demo` back.
+`signature` matches the Java field's declared type, `List<String>`. The `ArrayList` adapter writes
+`names` as a concrete `java.util.ArrayList` and reads it back into a `Vec<String>`. The `Boolean`
+adapter maps the Rust `bool` to and from a boxed `java.lang.Boolean`. Java can read `demo.ser` with
+`ObjectInputStream`. See [Using adapters as fields](#using-adapters-as-fields).
 
 Both container attributes are required. The class name is what the receiving JVM matches on, and
 `serial_version_uid` cannot be derived from the Rust side — Java's default algorithm hashes method and constructor
 signatures, which don't exist here. Read it off the Java class, or compute it (see
 [Computing `serialVersionUID`](#computing-serialversionuid)).
 
-Note that the struct declares `i` and `message` in the Java class's order; the derive re-sorts them at expansion time
-into the order the JVM expects (see [Field order is not declaration order](#field-order-is-not-declaration-order)).
+The derives use Java's field order at expansion time. See
+[Field order is not declaration order](#field-order-is-not-declaration-order).
 
 ## The traits behind the derive
 
@@ -113,11 +117,15 @@ Here is the same `Demo` written by hand, using `once_cell` to cache the descript
 ```rust
 use once_cell::sync::Lazy;
 use serde_java::*;
+use serde_java_ext::java::lang::Boolean;
+use serde_java_ext::java::util::ArrayList;
 use std::io;
 
 struct Demo {
     i: i32,
+    enabled: bool,
     message: String,
+    names: Vec<String>,
 }
 
 impl JavaObject for Demo {
@@ -125,7 +133,9 @@ impl JavaObject for Demo {
         static CLASS: Lazy<Class> = Lazy::new(|| {
             Class::builder("com.example.Demo", 5151422842377556126)
                 .field(Field::builder("i").int())
+                .field(Field::builder("enabled").object("Ljava/lang/Boolean;"))
                 .field(Field::builder("message").string())
+                .field(Field::builder("names").object("Ljava/util/List;"))
                 .build()
         });
         Clone::clone(&CLASS)
@@ -135,7 +145,9 @@ impl JavaObject for Demo {
 impl JavaSerializable for Demo {
     fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         self.i.write_to(w)?;
+        Boolean::from(self.enabled).write_to(w)?;
         self.message.write_to(w)?;
+        ArrayList::from(&self.names).write_to(w)?;
         Ok(())
     }
 }
