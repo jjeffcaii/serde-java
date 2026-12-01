@@ -4,7 +4,6 @@ use serde_java::{
     JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::io;
-use std::ops::Add;
 use std::time::{self, SystemTime, SystemTimeError};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -36,8 +35,7 @@ impl Into<u64> for Date {
 
 impl Into<SystemTime> for Date {
     fn into(self) -> SystemTime {
-        let unix_millis = time::Duration::from_millis(self.0);
-        SystemTime::UNIX_EPOCH.add(unix_millis)
+        SystemTime::UNIX_EPOCH + time::Duration::from_millis(self.0)
     }
 }
 

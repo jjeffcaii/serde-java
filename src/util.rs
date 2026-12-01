@@ -2,7 +2,7 @@ use crate::astr::AtomString;
 use smallvec::SmallVec;
 
 /// Compute class signature, eg: `java.lang.String` => `Ljava/lang/String;`
-pub fn compute_signature(classname: &str) -> AtomString {
+pub(crate) fn compute_signature(classname: &str) -> AtomString {
     let mut v = SmallVec::<[u8; 128]>::with_capacity(classname.len() + 2);
     if classname.starts_with('[') {
         for next in classname.bytes() {

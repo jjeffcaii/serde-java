@@ -1,5 +1,5 @@
 use serde_java::__private::bitflags::bitflags;
-use serde_java::JavaSerialize;
+use serde_java::{JavaDeserialize, JavaSerialize};
 
 bitflags! {
     #[derive(Default,Clone,Copy)]
@@ -9,28 +9,28 @@ bitflags! {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, Hash, JavaSerialize)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash, JavaSerialize, JavaDeserialize)]
 #[java(
     class = "java.lang.StackTraceElement",
     serial_version_uid = 6992337162326171013
 )]
 pub struct StackTraceElement {
     #[java(rename = "classLoaderName")]
-    class_loader_name: Option<String>,
+    pub class_loader_name: Option<String>,
     #[java(rename = "moduleName")]
-    module_name: Option<String>,
+    pub module_name: Option<String>,
     #[java(rename = "moduleVersion")]
-    module_version: Option<String>,
+    pub module_version: Option<String>,
     #[java(rename = "declaringClass")]
-    declaring_class: String,
+    pub declaring_class: String,
     #[java(rename = "methodName")]
-    method_name: String,
+    pub method_name: String,
     #[java(rename = "fileName")]
-    file_name: String,
+    pub file_name: String,
     #[java(rename = "lineNumber")]
-    line_number: i32,
+    pub line_number: i32,
     #[java(rename = "format")]
-    format: u8,
+    pub format: u8,
 }
 
 pub struct StackTraceElementBuilder<'a> {
@@ -103,5 +103,45 @@ impl StackTraceElement {
             line_number,
             format: Default::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use serde_java::{JavaReadableExt, JavaWriteableExt};
+
+    fn init() {
+        pretty_env_logger::try_init_timed().ok();
+    }
+
+    #[test]
+    fn test_java_lang_stack_trace_element() -> anyhow::Result<()> {
+        init();
+
+        let st = StackTraceElement::builder(
+            "fakeDeclaringClass",
+            "fakeMethodName",
+            "fakeFileName.java",
+            123,
+        )
+        .build();
+
+        info!("stack: {:?}", st);
+
+        let raw = st.to_bytes()?;
+
+        assert_eq!(
+            "aced00057372001b6a6176612e6c616e672e537461636b5472616365456c656d656e746109c59a2636dd85020008420006666f726d617449000a6c696e654e756d6265724c000f636c6173734c6f616465724e616d657400124c6a6176612f6c616e672f537472696e673b4c000e6465636c6172696e67436c61737371007e00014c000866696c654e616d6571007e00014c000a6d6574686f644e616d6571007e00014c000a6d6f64756c654e616d6571007e00014c000d6d6f64756c6556657273696f6e71007e00017870000000007b7074001266616b654465636c6172696e67436c61737374001166616b6546696c654e616d652e6a61766174000e66616b654d6574686f644e616d657070",
+            hex::encode(&raw)
+        );
+
+        let deserialized = StackTraceElement::from_bytes(&raw)?;
+        info!("deserialized: {:?}", &deserialized);
+
+        assert_eq!(st, deserialized);
+
+        Ok(())
     }
 }

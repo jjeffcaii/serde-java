@@ -4,6 +4,7 @@ use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::any::Any;
 use std::fmt;
 use std::io;
+use std::io::Read;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -71,20 +72,6 @@ impl<T> Clone for Reference<T> {
     }
 }
 
-pub struct ReferenceID(usize);
-
-impl JavaObject for ReferenceID {
-    fn class() -> Class {
-        unreachable!()
-    }
-}
-
-impl JavaSerializable for ReferenceID {
-    fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
-        unreachable!()
-    }
-}
-
 impl<T> JavaWriteable for Reference<T>
 where
     T: JavaSerializable + JavaObject + 'static,
@@ -116,6 +103,20 @@ where
         obj.write_to(w)?;
 
         Ok(())
+    }
+}
+
+pub struct ReferenceID(usize);
+
+impl JavaObject for ReferenceID {
+    fn class() -> Class {
+        unreachable!()
+    }
+}
+
+impl JavaSerializable for ReferenceID {
+    fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
+        unreachable!()
     }
 }
 

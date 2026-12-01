@@ -3,7 +3,6 @@ use serde_java::{
     Adapter, Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaReadable,
     JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
-use std::io::{Read, Write};
 use std::{fmt, io};
 
 /// Reference of java.lang.Boolean
@@ -45,12 +44,12 @@ impl Adapter for Boolean {
 
     fn serialize_with(
         input: &Self::Target,
-        w: &mut ObjectWriter<&mut dyn Write>,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
     ) -> io::Result<()> {
         Boolean::from(input).write_to(w)
     }
 
-    fn deserialize_from<R: Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         Boolean::read_from(r).map(|it| it.0)
     }
 }
@@ -77,7 +76,7 @@ impl JavaFieldsDeserializable for Boolean {
 
     fn read_fields<R>(r: &mut ObjectReader<R>) -> io::Result<Self::Fields>
     where
-        R: Read,
+        R: io::Read,
     {
         let b = r.read()?;
         Ok(b)
@@ -87,7 +86,7 @@ impl JavaFieldsDeserializable for Boolean {
 impl JavaDeserializable for Boolean {
     fn read_object<R>(r: &mut ObjectReader<R>) -> io::Result<Self>
     where
-        R: Read,
+        R: io::Read,
     {
         let b = Self::read_fields(r)?;
         Ok(Self(b))

@@ -8,17 +8,15 @@
 #[macro_use]
 extern crate log;
 
+mod adapter;
 mod error;
 mod proto;
 mod suid;
-pub mod util;
-
-mod adapter;
 #[cfg(test)]
 pub(crate) mod testkit;
+pub(crate) mod util;
 
 pub use adapter::Adapter;
-
 pub use error::Error;
 pub use proto::*;
 

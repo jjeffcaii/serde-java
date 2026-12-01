@@ -146,29 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn test_java_lang_stack_trace_element() -> io::Result<()> {
-        init();
-
-        let st = StackTraceElement::builder(
-            "fakeDeclaringClass",
-            "fakeMethodName",
-            "fakeFileName.java",
-            123,
-        )
-        .build();
-
-        info!("stack: {:?}", st);
-
-        let raw = st.to_bytes()?;
-
-        assert_eq!(
-            "aced00057372001b6a6176612e6c616e672e537461636b5472616365456c656d656e746109c59a2636dd85020008420006666f726d617449000a6c696e654e756d6265724c000f636c6173734c6f616465724e616d657400124c6a6176612f6c616e672f537472696e673b4c000e6465636c6172696e67436c61737371007e00014c000866696c654e616d6571007e00014c000a6d6574686f644e616d6571007e00014c000a6d6f64756c654e616d6571007e00014c000d6d6f64756c6556657273696f6e71007e00017870000000007b7074001266616b654465636c6172696e67436c61737374001166616b6546696c654e616d652e6a61766174000e66616b654d6574686f644e616d657070",
-            hex::encode(&raw)
-        );
-        Ok(())
-    }
-
-    #[test]
     fn test_java_lang_throwable() -> io::Result<()> {
         init();
 

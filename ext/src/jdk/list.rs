@@ -4,7 +4,6 @@ use serde_java::{
     Adapter, Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
     JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
-use std::io::Write;
 use std::ops::Deref;
 use std::{fmt, io};
 
@@ -207,7 +206,7 @@ where
 
     fn serialize_with(
         input: &Self::Target,
-        w: &mut ObjectWriter<&mut dyn Write>,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
     ) -> io::Result<()> {
         LinkedList::from(input).write_to(w)
     }
@@ -430,7 +429,7 @@ where
 
     fn serialize_with(
         input: &Self::Target,
-        w: &mut ObjectWriter<&mut dyn Write>,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
     ) -> io::Result<()> {
         ArrayList::from(input).write_to(w)
     }
