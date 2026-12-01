@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "serde-java"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "serde-java-derive"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "serde-java-ext"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "anyhow",
  "hex",
