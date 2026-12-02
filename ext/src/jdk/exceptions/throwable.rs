@@ -1,10 +1,14 @@
 use super::stack_trace_element::StackTraceElement;
+use crate::jdk::EmptyList;
 
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
     Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
 };
 use std::io;
+use std::sync::Arc;
+
+static EMPTY_SUPPRESSED_EXCEPTIONS: Lazy<Arc<EmptyList>> = Lazy::new(|| Arc::new(EmptyList));
 
 pub(crate) static CLASS_OF_THROWABLE: Lazy<Class> = Lazy::new(|| {
     Class::builder("java.lang.Throwable", -3042686055658047285)
@@ -82,18 +86,8 @@ where
 
         self.inner.stack_trace.write_to(w)?;
 
-        {
-            use crate::jdk::EmptyList;
-
-            let _ = &self.inner.suppressed_exceptions;
-
-            // TODO: handle suppressed_exceptions
-            // match &self.suppressed_exceptions {
-            //     None => EmptyList.write_to(w)?, // use EmptyList by default in java
-            //     Some(ex) => ArrayList::from(ex).write_to(w)?,
-            // }
-            EmptyList.write_to(w)?;
-        }
+        let _ = &self.inner.suppressed_exceptions;
+        EMPTY_SUPPRESSED_EXCEPTIONS.write_to(w)?;
 
         Ok(())
     }

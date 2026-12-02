@@ -3,7 +3,6 @@ use super::class::Class;
 use super::object::ObjectView;
 use super::writer::{ArrayWriter, ObjectWriter, Writer};
 use std::io;
-use std::io::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -18,7 +17,7 @@ use std::sync::Arc;
 ///
 /// - [`write_fields`](JavaSerializable::write_fields): the lowest level — writes each field's
 ///   value in the order declared by `Class`, equivalent to the field data Java gets via
-///   `ObjectOutputStream.PutField`. **Must** be hand-written, and its order/types must match
+///   `ObjectOutputStream.PutField`. **Must** be handwritten, and its order/types must match
 ///   `class()`'s field list exactly; there is currently no compile-time or runtime check, so
 ///   getting it wrong either makes the JVM reject the stream on deserialization or silently
 ///   misaligns the fields.
@@ -111,29 +110,6 @@ pub trait JavaSerializable {
     /// it the JVM won't be able to parse the resulting stream.
     fn write_object(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         self.default_write_object(w)
-    }
-
-    /// Assigns this instance a "virtual pointer" identity, used to share the same object
-    /// reference (`TC_REFERENCE`) across multiple writes.
-    ///
-    /// Background: `ObjectWriter` itself does no object-identity deduplication — if the same Rust
-    /// value is written to the stream twice, it gets two distinct handles by default and
-    /// serializes as two separate Java objects (see the module docs, "Handles are allocated but
-    /// never reused"). Some scenarios need multiple writes to resolve to the *same* object
-    /// instead — e.g. a value that only ever appears as a singleton, or a field the Java side
-    /// compares with `==` and expects to be the identical reference.
-    ///
-    /// When this returns `Some(ptr)`, `ptr` is treated as a stable key: the first time a given
-    /// key is seen, the object is written normally and its wire handle is recorded; every
-    /// subsequent write with the same key writes a `TC_REFERENCE` back to that handle instead of
-    /// writing the object data again. The default returns `None`, meaning "always a distinct
-    /// object, no reference deduplication".
-    ///
-    /// `ptr` is just an identity key — common choices are the instance's memory address
-    /// (`self as *const Self as usize`) or some business-stable id.
-    #[deprecated]
-    fn virtual_ptr(&self) -> Option<usize> {
-        None
     }
 }
 
@@ -234,18 +210,9 @@ where
 {
     #[inline]
     fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
-        let class = Self::class();
-        let obj = {
-            let mut bu = ObjectView::<T, ()>::builder(class, self);
-            if let Some(ptr) = self.virtual_ptr() {
-                bu = bu.key(ptr);
-            }
-            bu.build()
-        };
-
-        obj.write_to(w)?;
-
-        Ok(())
+        ObjectView::<T, ()>::builder(Self::class(), self)
+            .build()
+            .write_to(w)
     }
 }
 
@@ -282,7 +249,7 @@ where
     T: JavaSerializable + JavaObject,
 {
     #[inline]
-    fn write_to(&self, w: &mut ObjectWriter<&mut dyn Write>) -> io::Result<()> {
+    fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         let class = T::class();
         let obj = {
             // get the raw pointer as the key of object_handles
@@ -299,7 +266,7 @@ where
     T: JavaSerializable + JavaObject,
 {
     #[inline]
-    fn write_to(&self, w: &mut ObjectWriter<&mut dyn Write>) -> io::Result<()> {
+    fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         let class = T::class();
         let obj = {
             // get the raw pointer as the key of object_handles
