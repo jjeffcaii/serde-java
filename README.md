@@ -2,6 +2,8 @@
 
 # serde-java
 
+English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
+
 ![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/jjeffcaii/serde-java/rust.yml)
 [![Codecov](https://img.shields.io/codecov/c/github/jjeffcaii/serde-java)](https://app.codecov.io/gh/jjeffcaii/serde-java)
 [![Crates.io Version](https://img.shields.io/crates/v/serde-java)](https://crates.io/crates/serde-java)
@@ -18,10 +20,10 @@ default field serialization, or implement the traits directly for classes with c
 
 ## Install
 
-| Crate                                                              | Workspace version |
-| -------------------------------------------------------------------|-----------|
-| [`serde-java`](https://crates.io/crates/serde-java)                 | 0.0.6     |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext)         | 0.0.6     |
+| Crate | Workspace version |
+| --- | --- |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.6 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.6 |
 
 ```toml
 [dependencies]
@@ -100,7 +102,7 @@ signatures, which don't exist here. Read it off the Java class, or compute it (s
 [Computing `serialVersionUID`](#computing-serialversionuid)).
 
 The derives use Java's field order at expansion time. See
-[Field order is not declaration order](#field-order-is-not-declaration-order).
+[Java field order](#java-field-order).
 
 ## The traits behind the derive
 
@@ -208,7 +210,7 @@ Both derives accept structs with named fields. `JavaSerialize` also accepts life
 strings and supported array slices. `JavaDeserialize` requires owned fields and a struct without generic parameters.
 See [Type mapping](#type-mapping) for the built-in field types.
 
-## Field order is not declaration order
+## Java field order
 
 This is the single easiest thing to get wrong by hand. `ObjectStreamClass` sorts fields the way the JVM does: **all
 primitive fields first, then all object/array fields, each group sorted alphabetically by name.** Your `Class` builder
@@ -300,6 +302,7 @@ The derives use the mapping below for fields without a `with` adapter. With the 
 | `Vec<f32>`, `Vec<f64>` | `float[]`, `double[]` | `[F`, `[D` |
 | `Vec<String>` | `String[]` | `[Ljava/lang/String;` |
 | `T: JavaObject` with the corresponding read or write trait | Object | From `T::class()` |
+| `Arc<T>`, `Rc<T>` for a supported object type | Shared object | From `T::class()` |
 | `Vec<T>` for a supported object type | Object array | From the element class |
 | `Option<T>` for a supported string, array, or object | Nullable reference | Same as `T` |
 
@@ -427,19 +430,58 @@ let bytes = error.to_bytes()?;
 ```
 
 `Throwable` writes the message, cause, and stack trace. It writes an empty list for suppressed exceptions.
+Use `set_self_cause()` to encode Java's self-reference for an unspecified cause, or `set_cause(cause)`
+for an explicit cause. The `Exception`, `RuntimeException`, and `Error` builders return an `Arc`
+and set the self-reference by default. Use `build_with_cause(&cause)` to supply another exception.
 
 ### Object identity
 
-Ordinary objects get a new handle on each write. Clone an `Arc<T>` or `Rc<T>` to preserve shared
-object identity across writes. The writer also emits back-references for repeated strings and class
-descriptors. `Throwable::set_self_cause()` writes the Java self-reference for an unspecified cause.
-The `Exception`, `RuntimeException`, and `Error` builders set that cause by default.
+Ordinary objects get a new handle on each write. Clone an `Arc<T>` or `Rc<T>` to write the same
+allocation through multiple fields. The writer emits a Java back-reference on subsequent writes.
+The writer also reuses handles for repeated strings and class descriptors.
+
+The following example uses one player for both fields. The same pattern works with `Rc<T>`.
+
+```rust
+use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
+use std::sync::Arc;
+
+#[derive(JavaSerialize, JavaDeserialize)]
+#[java(class = "com.example.Player", serial_version_uid = 1)]
+struct Player {
+    id: i64,
+}
+
+#[derive(Clone, JavaSerialize, JavaDeserialize)]
+#[java(class = "com.example.Match", serial_version_uid = 1)]
+struct Match {
+    first: Arc<Player>,
+    second: Option<Arc<Player>>,
+}
+
+fn main() -> std::io::Result<()> {
+    let player = Arc::new(Player { id: 42 });
+    let value = Match {
+        first: Arc::clone(&player),
+        second: Some(player),
+    };
+
+    let decoded = Match::from_bytes(&value.to_bytes()?)?;
+    assert!(decoded.second.as_ref().is_some_and(|p| Arc::ptr_eq(&decoded.first, p)));
+    Ok(())
+}
+```
 
 Reading an object by value requires `Clone + 'static`. The reader caches a clone of each decoded
-object and clones the cached value when a back-reference is read as the same Rust type. Use
-`Arc::<T>::from_bytes(&bytes)` or `Rc::<T>::from_bytes(&bytes)` to read a shared root, and use
-`Arc::ptr_eq` or `Rc::ptr_eq` to compare object identity. Back-references to objects still being
-decoded return `InvalidData`.
+object and clones the cached value when a back-reference is read as the same Rust type. The
+`Arc<T>` and `Rc<T>` wrappers provide `Clone` even when `T` itself lacks it. Use
+`Arc::<T>::from_bytes(&bytes)` or `Rc::<T>::from_bytes(&bytes)` to read a shared root, and
+`Arc::ptr_eq` or `Rc::ptr_eq` to compare object identity. A handle decoded as `T` must be read
+back as `T`, and a handle decoded as `Arc<T>` must be read back as `Arc<T>`.
+
+Back-references to objects still being decoded return `InvalidData`. This covers self-references
+and cycles between objects. Create and consume each `ObjectReader` on a single thread. Its
+handle cache can contain `Rc`, so the reader is neither `Send` nor `Sync`.
 
 ### Adding a type
 
@@ -475,7 +517,9 @@ cargo test -p serde-java-ext           # the pre-built JDK type descriptions
 The procedural macros live in `derive/`. Both use `attr.rs` to parse attributes and `ty.rs` to resolve field types.
 `expand.rs` generates serialization code, and `deserialize.rs` generates deserialization code.
 
-Tests assert against hex fixtures captured from a real `ObjectOutputStream` — Regenerate fixtures with a JVM when changing wire behavior.
+Tests compare output against fixtures from a real `ObjectOutputStream`. Install JBang and a JDK
+to run the workspace tests that generate JVM fixtures. Regenerate fixtures with a JVM when changing
+wire behavior.
 
 ## License
 
