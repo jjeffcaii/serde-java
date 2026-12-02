@@ -237,15 +237,7 @@ impl<R: io::Read> ObjectReader<R> {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             let handle = r.alloc_handle();
-            let value = if class.flags().contains(ClassFlags::WRITE_METHOD) {
-                r.with_block_data_mode(true, |r| {
-                    let value = T::read_object(r)?;
-                    r.end_custom_data()?;
-                    Ok(value)
-                })?
-            } else {
-                T::read_object(r)?
-            };
+            let value = r.read_class_data::<T>(&class)?;
             r.object_handles.insert(handle, Box::new(value.clone()));
             Ok(value)
         });
@@ -254,6 +246,21 @@ impl<R: io::Read> ObjectReader<R> {
             self.object_handles.clear();
         }
         result
+    }
+
+    /// Reads a single class's data without consuming an object header or handle.
+    pub(crate) fn read_class_data<T: JavaDeserializable>(
+        &mut self,
+        class: &Class,
+    ) -> io::Result<T> {
+        let custom = class.flags().contains(ClassFlags::WRITE_METHOD);
+        self.with_block_data_mode(custom, |r| {
+            let value = T::read_object(r)?;
+            if custom {
+                r.end_custom_data()?;
+            }
+            Ok(value)
+        })
     }
 }
 

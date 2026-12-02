@@ -23,6 +23,12 @@ impl JavaSerializable for Number {
     }
 }
 
+impl JavaDeserializable for Number {
+    fn read_object<R: io::Read>(_: &mut ObjectReader<R>) -> io::Result<Self> {
+        Ok(Self)
+    }
+}
+
 macro_rules! define_number {
     ($name:ident, $inner:ident, $class:ident, $prim:ty, $java_class:expr, $suid:expr, $field:ident $(, $extra:ident)*) => {
         static $class: Lazy<Class> = Lazy::new(|| {
@@ -43,8 +49,7 @@ macro_rules! define_number {
 
         impl JavaDeserializable for $name {
             fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
-                let value = $inner::read_object(r)?;
-                Ok(Self(value.extends(Number::default())))
+                ExtendsLayout::read_object(r).map(Self)
             }
         }
 
