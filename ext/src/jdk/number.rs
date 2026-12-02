@@ -87,6 +87,13 @@ macro_rules! define_number {
             }
         }
 
+        impl Default for $name {
+            fn default() -> Self {
+                let v:$prim = Default::default();
+                v.into()
+            }
+        }
+
         #[derive(Copy, Clone, PartialEq $(, $extra)*)]
         struct $inner($prim);
 
@@ -241,6 +248,9 @@ mod tests {
 
         let actual = b.to_bytes()?;
         assert_eq!(expect, actual);
+
+        let zero: i8 = Byte::default().into();
+        assert_eq!(0, zero);
 
         Ok(())
     }
