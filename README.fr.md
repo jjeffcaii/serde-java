@@ -19,15 +19,15 @@ Un programme Rust peut écrire des flux lisibles par `java.io.ObjectInputStream`
 
 | Crate | Version dans le workspace |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.6 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.6 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.6"
+serde-java = "0.0.7"
 
 # facultatif : types JDK prédéfinis (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.6"
+serde-java-ext = "0.0.7"
 ```
 
 La chaîne d’outils doit prendre en charge l’édition 2024 de Rust. `JavaSerialize` et `JavaDeserialize` sont disponibles via la fonctionnalité `derive`, activée par défaut. Pour implémenter les traits à la main, vous pouvez spécifier `default-features = false`.
