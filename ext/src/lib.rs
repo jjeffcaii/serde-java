@@ -127,7 +127,7 @@ mod tests {
             })
             .to_string();
 
-            crate::testkit::serialize(
+            jser(
                 Message::class().name(),
                 &["testdata/Message.java", "testdata/Player.java"],
                 s,
@@ -202,12 +202,12 @@ mod tests {
         let actual = msg.to_bytes()?;
         assert_eq!(expect, actual);
 
-        let decoded = MessageWithRc::from_bytes(&msg.to_bytes()?)?;
-        assert_eq!(decoded, msg);
+        let deserialized = MessageWithRc::from_bytes(&msg.to_bytes()?)?;
+        assert_eq!(deserialized, msg);
 
         let MessageWithRc {
             receiver, sender, ..
-        } = decoded;
+        } = deserialized;
 
         let ptr = |next: Option<Rc<Player>>| {
             next.map(|it| std::ptr::addr_of!(*it) as usize)

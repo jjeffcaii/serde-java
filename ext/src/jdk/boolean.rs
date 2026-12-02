@@ -6,7 +6,7 @@ use serde_java::{
 use std::{fmt, io};
 
 /// Reference of java.lang.Boolean
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Default, Copy, Clone, PartialEq, Eq, Hash)]
 pub struct Boolean(pub bool);
 
 impl fmt::Debug for Boolean {
@@ -99,6 +99,8 @@ mod tests {
     use crate::testkit;
     use serde::Serialize;
     use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
+    use std::rc::Rc;
+    use std::sync::Arc;
 
     fn init() {
         pretty_env_logger::try_init_timed().ok();
@@ -123,6 +125,12 @@ mod tests {
 
             let b2 = Boolean::from_bytes(&actual)?;
             assert_eq!(b, b2);
+
+            let barc = Arc::<Boolean>::from_bytes(&actual)?;
+            assert_eq!(next, barc.0);
+
+            let brc = Rc::<Boolean>::from_bytes(&actual)?;
+            assert_eq!(next, brc.0);
         }
 
         Ok(())
