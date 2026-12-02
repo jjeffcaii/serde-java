@@ -2,10 +2,10 @@ use super::stack_trace_element::StackTraceElement;
 use super::throwable::{CLASS_OF_THROWABLE, Throwable};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, ObjectWriter, Reference,
-    ReferenceID,
+    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
 };
 use std::io;
+use std::sync::Arc;
 
 static CLASS_OF_ERROR: Lazy<Class> = Lazy::new(|| {
     Class::builder("java.lang.Error", 4980196508277280342)
@@ -29,7 +29,7 @@ impl JavaSerializable for Inner {
 }
 
 #[derive(Clone)]
-pub struct Error<C = ReferenceID>(ExtendsLayout<Inner, Throwable<C>>);
+pub struct Error<C = ()>(ExtendsLayout<Inner, Throwable<C>>);
 
 impl<C> Error<C> {
     pub(crate) fn new(parent: Throwable<C>) -> Self {
@@ -43,7 +43,7 @@ impl<C> Error<C> {
         }
     }
 
-    pub fn set_cause(&mut self, cause: Reference<C>) {
+    pub fn set_cause(&mut self, cause: C) {
         self.0.parent_mut().set_cause(cause);
     }
 }
@@ -56,7 +56,7 @@ impl<C> JavaObject for Error<C> {
 
 impl<C> JavaSerializable for Error<C>
 where
-    C: JavaSerializable + JavaObject + 'static,
+    C: JavaWriteable,
 {
     fn write_fields(&self, _: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         Ok(())
@@ -86,22 +86,13 @@ impl<'a> ErrorBuilder<'a> {
         self
     }
 
-    pub fn build(self) -> Reference<Error<ReferenceID>> {
-        let e = {
-            let c: Error<ReferenceID> = self.build_();
-            Reference::new(c)
-        };
-
-        // bind cause to self
-        {
-            let cause = Reference::from(e.id());
-            e.borrow_mut().set_cause(cause);
-        }
-
-        e
+    pub fn build(self) -> Arc<Error> {
+        let mut ex = self.build_::<()>();
+        ex.0.parent_mut().set_self_cause();
+        Arc::new(ex)
     }
 
-    pub fn build_with_cause<C>(self, cause: &Reference<C>) -> Error<C> {
+    pub fn build_with_cause<C: Clone>(self, cause: &C) -> Error<C> {
         let mut ex = self.build_::<C>();
 
         ex.set_cause(Clone::clone(cause));
@@ -138,7 +129,7 @@ mod tests {
     use super::*;
 
     use crate::jdk::exceptions::{FormatFlags, StackTraceElement};
-    use serde_java::{JavaWriteableExt, ReferenceID};
+    use serde_java::JavaWriteableExt;
     use std::io;
 
     fn init() {
@@ -173,7 +164,7 @@ mod tests {
                 .class_loader_name("app")
                 .build();
 
-        let ex = Error::<ReferenceID>::builder()
+        let ex = Error::<()>::builder()
             .detail_message("fake")
             .stack_trace(stack)
             .build();

@@ -2,10 +2,10 @@ use super::stack_trace_element::StackTraceElement;
 use super::throwable::{CLASS_OF_THROWABLE, Throwable};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, ObjectWriter, Reference,
-    ReferenceID,
+    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
 };
 use std::io;
+use std::sync::Arc;
 
 pub(crate) static CLASS_OF_EXCEPTION: Lazy<Class> = Lazy::new(|| {
     Class::builder("java.lang.Exception", -3387516993124229948)
@@ -29,7 +29,7 @@ impl JavaSerializable for Inner {
 }
 
 #[derive(Clone)]
-pub struct Exception<C = ReferenceID>(ExtendsLayout<Inner, Throwable<C>>);
+pub struct Exception<C = ()>(ExtendsLayout<Inner, Throwable<C>>);
 
 impl<C> Exception<C> {
     pub(crate) fn new(parent: Throwable<C>) -> Self {
@@ -43,7 +43,11 @@ impl<C> Exception<C> {
         }
     }
 
-    pub fn set_cause(&mut self, cause: Reference<C>) {
+    pub(crate) fn set_self_cause(&mut self) {
+        self.0.parent_mut().set_self_cause();
+    }
+
+    pub fn set_cause(&mut self, cause: C) {
         self.0.parent_mut().set_cause(cause)
     }
 }
@@ -56,7 +60,7 @@ impl<C> JavaObject for Exception<C> {
 
 impl<C> JavaSerializable for Exception<C>
 where
-    C: JavaSerializable + JavaObject + 'static,
+    C: JavaWriteable,
 {
     fn write_fields(&self, _: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         Ok(())
@@ -86,19 +90,13 @@ impl<'a> ExceptionBuilder<'a> {
         self
     }
 
-    pub fn build(self) -> Reference<Exception<ReferenceID>> {
-        let ex = Reference::new(self.build_::<ReferenceID>());
-
-        // bind cause to self
-        {
-            let cause = Reference::from(ex.id());
-            ex.borrow_mut().set_cause(cause);
-        }
-
-        ex
+    pub fn build(self) -> Arc<Exception> {
+        let mut ex = self.build_::<()>();
+        ex.set_self_cause();
+        Arc::new(ex)
     }
 
-    pub fn build_with_cause<C>(self, cause: &Reference<C>) -> Exception<C> {
+    pub fn build_with_cause<C: Clone>(self, cause: &C) -> Exception<C> {
         let mut ex = self.build_::<C>();
 
         ex.set_cause(Clone::clone(cause));
@@ -175,7 +173,7 @@ mod tests {
         .class_loader_name("app")
         .build();
 
-        let ex = Exception::<ReferenceID>::builder()
+        let ex = Exception::<()>::builder()
             .detail_message("fake")
             .stack_trace(stack)
             .build();

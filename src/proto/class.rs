@@ -98,7 +98,7 @@ impl fmt::Display for FieldKind {
         match self {
             FieldKind::Primitive(x) => fmt::Display::fmt(x.signature(), f),
             FieldKind::Object(x) => fmt::Display::fmt(x.deref(), f),
-            FieldKind::Array(x) => fmt::Display::fmt(x.as_ref(), f),
+            FieldKind::Array(x) => fmt::Display::fmt(x, f),
         }
     }
 }

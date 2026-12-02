@@ -1,4 +1,4 @@
-use super::{Reference, reader::ObjectReader};
+use super::{flags::TC_REFERENCE, reader::ObjectReader};
 use crate::astr::AtomString;
 use crate::{Class, ClassFlags, JavaObject};
 use std::io;
@@ -84,7 +84,7 @@ impl<T: JavaDeserializable> JavaDeserializable for Rc<T> {
 /// read by value with `Clone + 'static`. A Java back-reference clones its
 /// decoded target, which must have been read as the same Rust type.
 /// `Arc<T>` and `Rc<T>` preserve the identity of completed objects.
-/// Use [`Reference<T>`] for references to objects still being decoded.
+/// Back-references to objects still being decoded return `InvalidData`.
 pub trait JavaReadable {
     /// The value produced by the read.
     type Item;
@@ -206,36 +206,54 @@ where
     R: io::Read,
 {
     fn read(&mut self) -> io::Result<T> {
-        Reference::<T>::read_owned(self)
+        self.read_object_value()
     }
 }
 
 impl<R: io::Read> ObjectReader<R> {
-    pub(crate) fn read_new_object<T, H>(
-        &mut self,
-        register: impl FnOnce(&mut Self, u32) -> H,
-    ) -> io::Result<(T, H)>
+    fn read_object_value<T>(&mut self) -> io::Result<T>
     where
-        T: JavaObject + JavaDeserializable,
+        T: JavaObject + JavaDeserializable + Clone + 'static,
     {
-        self.with_block_data_mode(false, |r| {
+        let result = self.with_block_data_mode(false, |r| {
+            if r.peek()? == TC_REFERENCE {
+                r.advance(1)?;
+                let handle = r.get_u32()?;
+                return r
+                    .object_handles
+                    .get(&handle)
+                    .and_then(|object| object.downcast_ref::<T>())
+                    .cloned()
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "invalid or unresolved object reference",
+                        )
+                    });
+            }
+
             let class = r.begin_object()?;
             if class != T::class() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            // Back-references in the class data can use this handle immediately.
             let handle = r.alloc_handle();
-            let registered = register(r, handle);
-            if class.flags().contains(ClassFlags::WRITE_METHOD) {
+            let value = if class.flags().contains(ClassFlags::WRITE_METHOD) {
                 r.with_block_data_mode(true, |r| {
                     let value = T::read_object(r)?;
                     r.end_custom_data()?;
-                    Ok((value, registered))
-                })
+                    Ok(value)
+                })?
             } else {
-                Ok((T::read_object(r)?, registered))
-            }
-        })
+                T::read_object(r)?
+            };
+            r.object_handles.insert(handle, Box::new(value.clone()));
+            Ok(value)
+        });
+        if result.is_err() {
+            self.reference_read_failed = true;
+            self.object_handles.clear();
+        }
+        result
     }
 }
 
@@ -318,5 +336,120 @@ where
 
             Ok(items)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Class, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter, Reader, Writer,
+    };
+    use once_cell::sync::Lazy;
+    use std::io;
+    use std::sync::Arc;
+
+    #[derive(Clone)]
+    struct RefDemo {
+        id: i64,
+        link: Option<Arc<RefDemo>>,
+        data: String,
+    }
+
+    impl JavaObject for RefDemo {
+        fn class() -> Class {
+            static CLASS: Lazy<Class> = Lazy::new(|| {
+                Class::builder("com.example.RefDemo", 8952467648642045509)
+                    .field(Field::builder("id").long())
+                    .field(Field::builder("data").string())
+                    .field(Field::builder("link").object("Lcom/example/RefDemo;"))
+                    .build()
+            });
+            Clone::clone(&CLASS)
+        }
+    }
+
+    impl JavaSerializable for RefDemo {
+        fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
+            self.id.write_to(w)?;
+            self.data.write_to(w)?;
+
+            match &self.link {
+                None => {
+                    w.write(())?;
+                }
+                Some(link) => {
+                    link.write_to(w)?;
+                }
+            }
+
+            Ok(())
+        }
+    }
+
+    impl JavaDeserializable for RefDemo {
+        fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+            Ok(Self {
+                id: r.read()?,
+                data: r.read()?,
+                link: if r.read_null()? {
+                    None
+                } else {
+                    Some(r.read()?)
+                },
+            })
+        }
+    }
+
+    #[test]
+    fn test_read_completed_object_reference() -> io::Result<()> {
+        let original = Arc::new(RefDemo {
+            id: 1,
+            link: None,
+            data: String::new(),
+        });
+        let mut bytes = Vec::new();
+        {
+            let mut writer = ObjectWriter::new(&mut bytes as &mut dyn io::Write)?;
+            original.write_to(&mut writer)?;
+            original.write_to(&mut writer)?;
+        }
+        let mut reader = ObjectReader::new(bytes.as_slice())?;
+        let first: Arc<RefDemo> = reader.read()?;
+        let second: Arc<RefDemo> = reader.read()?;
+        assert!(Arc::ptr_eq(&first, &second));
+
+        let mut reader = ObjectReader::new(bytes.as_slice())?;
+        let mut first: RefDemo = reader.read()?;
+        first.id = 2;
+        let second: RefDemo = reader.read()?;
+        assert_eq!(second.id, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_cycle_returns_invalid_data() -> anyhow::Result<()> {
+        for json in [
+            r#"{"id":1,"data":"first","link":{"$ref":".."}}"#,
+            r#"{"id":1,"data":"first","link":{"id":2,"data":"second","link":{"$ref":"$"}}}"#,
+        ] {
+            let bytes = crate::testkit::serialize(
+                RefDemo::class().name(),
+                &["testdata/RefDemo.java"],
+                json,
+            )?;
+            let mut reader = ObjectReader::new(bytes.as_slice())?;
+            let Err(err) = Arc::<RefDemo>::read_from(&mut reader) else {
+                panic!("expected the cycle to fail");
+            };
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(err.to_string(), "invalid or unresolved object reference");
+            assert!(reader.object_handles.is_empty());
+            assert_eq!(
+                reader.peek().unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        Ok(())
     }
 }

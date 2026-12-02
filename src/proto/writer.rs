@@ -12,6 +12,7 @@ type BlockData = SmallVec<[u8; 32]>;
 pub struct ObjectWriter<W> {
     w: W,
     next_handle: u32,
+    current_object: Option<u32>,
     pub(crate) object_handles: HashMap<usize, u32>,
     string_handles: HashMap<String, u32>,
     class_handles: HashMap<AtomString, u32>,
@@ -84,6 +85,7 @@ impl<W: io::Write> ObjectWriter<W> {
         Ok(Self {
             w,
             next_handle: BASE_WIRE_HANDLE,
+            current_object: None,
             object_handles: HashMap::new(),
             string_handles: Default::default(),
             class_handles: Default::default(),
@@ -104,6 +106,7 @@ impl<W: io::Write> ObjectWriter<W> {
     {
         let mut erased = ObjectWriter {
             next_handle: self.next_handle,
+            current_object: self.current_object,
             object_handles: std::mem::take(&mut self.object_handles),
             string_handles: std::mem::take(&mut self.string_handles),
             class_handles: std::mem::take(&mut self.class_handles),
@@ -128,6 +131,27 @@ impl<W: io::Write> ObjectWriter<W> {
         let h = self.next_handle;
         self.next_handle += 1;
         h
+    }
+
+    pub(crate) fn with_current_object<T>(
+        &mut self,
+        handle: u32,
+        write: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let previous = self.current_object.replace(handle);
+        let result = write(self);
+        self.current_object = previous;
+        result
+    }
+
+    /// Writes a back-reference to the object whose class data is being written.
+    /// Superclass fields refer to the same object as subclass fields.
+    pub fn write_self_reference(&mut self) -> io::Result<()> {
+        let handle = self.current_object.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "no object is being written")
+        })?;
+        self.flush()?;
+        self.write_reference(handle)
     }
 
     #[inline]
@@ -737,7 +761,7 @@ impl<W: io::Write> ObjectWriter<W> {
     }
 
     #[inline]
-    fn flush(&mut self) -> io::Result<()> {
+    pub(crate) fn flush(&mut self) -> io::Result<()> {
         if !self.blkmode || self.blk.is_empty() {
             return Ok(());
         }

@@ -62,6 +62,6 @@ mod tests {
     #[test]
     fn test_compute_signature() {
         let sig = compute_signature("java.lang.String");
-        assert_eq!("Ljava/lang/String;", sig.as_ref());
+        assert_eq!("Ljava/lang/String;", &*sig);
     }
 }

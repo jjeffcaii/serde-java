@@ -2,8 +2,7 @@ use super::stack_trace_element::StackTraceElement;
 
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter, Reference,
-    ReferenceID,
+    Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
 };
 use std::io;
 
@@ -18,9 +17,16 @@ pub(crate) static CLASS_OF_THROWABLE: Lazy<Class> = Lazy::new(|| {
 });
 
 #[derive(Clone)]
-pub struct Throwable<C = ReferenceID> {
+pub struct Throwable<C = ()> {
     inner: Inner,
-    cause: Option<Reference<C>>,
+    cause: Cause<C>,
+}
+
+#[derive(Clone)]
+enum Cause<C> {
+    Null,
+    This,
+    Other(C),
 }
 
 #[derive(Clone)]
@@ -35,8 +41,12 @@ impl<C> Throwable<C> {
         ThrowableBuilder::default()
     }
 
-    pub fn set_cause(&mut self, cause: Reference<C>) {
-        self.cause = Some(cause);
+    pub fn set_cause(&mut self, cause: C) {
+        self.cause = Cause::Other(cause);
+    }
+
+    pub fn set_self_cause(&mut self) {
+        self.cause = Cause::This;
     }
 
     pub fn detail_message(&self) -> Option<&str> {
@@ -56,12 +66,13 @@ impl<C> JavaObject for Throwable<C> {
 
 impl<C> JavaSerializable for Throwable<C>
 where
-    C: JavaSerializable + JavaObject + 'static,
+    C: JavaWriteable,
 {
     fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         match &self.cause {
-            Some(cause) => cause.write_to(w)?,
-            None => ().write_to(w)?,
+            Cause::Null => ().write_to(w)?,
+            Cause::This => w.write_self_reference()?,
+            Cause::Other(cause) => cause.write_to(w)?,
         }
 
         match &self.inner.detail_message {
@@ -128,7 +139,7 @@ impl<'a> ThrowableBuilder<'a> {
 
         Throwable {
             inner,
-            cause: None as Option<Reference<C>>,
+            cause: Cause::Null,
         }
     }
 }
@@ -138,7 +149,7 @@ mod tests {
     use super::*;
 
     use super::super::FormatFlags;
-    use serde_java::{JavaWriteableExt, ReferenceID};
+    use serde_java::JavaWriteableExt;
     use std::io;
 
     fn init() {
@@ -176,15 +187,12 @@ mod tests {
         .class_loader_name("app")
         .build();
 
-        let th = Throwable::<ReferenceID>::builder()
+        let mut th: Throwable = Throwable::<()>::builder()
             .detail_message("fake")
             .stack_trace(stack)
             .build();
 
-        let th = Reference::new(th);
-
-        // the field of cause is yourself
-        th.borrow_mut().set_cause(Reference::new(th.id()));
+        th.set_self_cause();
 
         let raw = th.to_bytes()?;
 

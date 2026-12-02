@@ -20,15 +20,15 @@ default field serialization, or implement the traits directly for classes with c
 
 | Crate                                                              | Workspace version |
 | -------------------------------------------------------------------|-----------|
-| [`serde-java`](https://crates.io/crates/serde-java)                 | 0.0.5     |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext)         | 0.0.5     |
+| [`serde-java`](https://crates.io/crates/serde-java)                 | 0.0.6     |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext)         | 0.0.6     |
 
 ```toml
 [dependencies]
-serde-java = "0.0.5"
+serde-java = "0.0.6"
 
 # optional: pre-built JDK types (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.5"
+serde-java-ext = "0.0.6"
 ```
 
 Requires a Rust toolchain supporting edition 2024.
@@ -415,14 +415,14 @@ The `HashMap` adapter supports writing only. See the [adapter trait](src/adapter
 ### Throwable
 
 ```rust
-use serde_java::{JavaWriteableExt, ReferenceID};
+use serde_java::JavaWriteableExt;
 use serde_java_ext::java::lang::{StackTraceElement, Throwable};
 
 let frame = StackTraceElement::builder("com.example.Foo", "main", "Foo.java", 42).build();
-let error = Throwable::<ReferenceID>::builder()
+let error: Throwable = Throwable::<()>::builder()
     .detail_message("something blew up")
     .stack_trace(frame)
-    .build::<ReferenceID>();
+    .build();
 let bytes = error.to_bytes()?;
 ```
 
@@ -430,20 +430,16 @@ let bytes = error.to_bytes()?;
 
 ### Object identity
 
-Ordinary objects get a new handle on each write. Use `Reference<T>` and clone the wrapper to preserve a shared
-object identity across writes. Manual implementations can provide an identity key with
-`JavaSerializable::virtual_ptr()`. The writer also emits back-references for repeated strings and class descriptors.
-See the [`Throwable` fixture test](ext/src/jdk/exceptions/throwable.rs) for a self-referencing cause.
+Ordinary objects get a new handle on each write. Clone an `Arc<T>` or `Rc<T>` to preserve shared
+object identity across writes. The writer also emits back-references for repeated strings and class
+descriptors. `Throwable::set_self_cause()` writes the Java self-reference for an unspecified cause.
+The `Exception`, `RuntimeException`, and `Error` builders set that cause by default.
 
-Reading an object by value requires `Clone + Send + Sync + 'static`. The reader caches a clone of
-each new object and clones the cached value when a back-reference is read by value. A back-reference
-to an object still being decoded returns `InvalidData` when read by value.
-
-Use `Reference::<T>::from_bytes(&bytes)` via `JavaReadableExt` to read a shared root object, or
-`Reference::<T>::read_from(&mut reader)` via `JavaReadable` to read from an existing stream.
-Use `Reference<T>` for fields that can point back to shared objects. During decoding, a back-reference
-can be stored before its target is initialized. Borrow it after the outer read completes.
-Use `Reference::ptr_eq` to compare object identity. Break strong reference cycles explicitly to reclaim their memory.
+Reading an object by value requires `Clone + 'static`. The reader caches a clone of each decoded
+object and clones the cached value when a back-reference is read as the same Rust type. Use
+`Arc::<T>::from_bytes(&bytes)` or `Rc::<T>::from_bytes(&bytes)` to read a shared root, and use
+`Arc::ptr_eq` or `Rc::ptr_eq` to compare object identity. Back-references to objects still being
+decoded return `InvalidData`.
 
 ### Adding a type
 

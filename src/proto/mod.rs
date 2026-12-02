@@ -4,7 +4,6 @@ mod extends;
 mod flags;
 mod object;
 mod reader;
-mod reference;
 mod serializable;
 mod writer;
 
@@ -76,9 +75,7 @@ pub use deserializable::{
     Reader,
 };
 pub use extends::{Extends, ExtendsLayout};
-pub(crate) use object::ObjectView;
 pub use reader::ObjectReader;
-pub use reference::{Reference, ReferenceID};
 pub use serializable::{JavaSerializable, JavaWriteable, JavaWriteableExt};
 pub use writer::{ArrayWriter, ObjectWriter, Writer};
 

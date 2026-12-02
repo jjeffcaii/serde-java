@@ -64,36 +64,36 @@ impl<'a, I, P> ObjectView<'a, I, P> {
         let (class, this, key) = &self.this;
 
         let old = w.set_block_data_mode(true);
-
-        if let Some(key) = key
-            && let Some(h) = w.object_handles.get(key)
-        {
-            return w.write_reference(*h);
-        }
-
-        let h = w.begin_object(class)?;
-
-        if let Some(k) = key {
-            w.object_handles.insert(*k, h);
-        }
-
-        if let Some((super_class, parent)) = &self.parent {
-            w.with_dyn(|w| parent.write_object(w))?;
-
-            if super_class.flags().contains(ClassFlags::WRITE_METHOD) {
-                w.end()?;
+        let result = (|| {
+            if let Some(key) = key
+                && let Some(&handle) = w.object_handles.get(key)
+            {
+                w.flush()?;
+                return w.write_reference(handle);
             }
-        }
 
-        w.with_dyn(|w| this.write_object(w))?;
+            let handle = w.begin_object(class)?;
+            if let Some(key) = key {
+                w.object_handles.insert(*key, handle);
+            }
 
-        if class.flags().contains(ClassFlags::WRITE_METHOD) {
-            w.end()?;
-        }
+            w.with_current_object(handle, |w| {
+                if let Some((super_class, parent)) = &self.parent {
+                    w.with_dyn(|w| parent.write_object(w))?;
+                    if super_class.flags().contains(ClassFlags::WRITE_METHOD) {
+                        w.end()?;
+                    }
+                }
 
+                w.with_dyn(|w| this.write_object(w))?;
+                if class.flags().contains(ClassFlags::WRITE_METHOD) {
+                    w.end()?;
+                }
+                Ok(())
+            })
+        })();
         w.set_block_data_mode(old);
-
-        Ok(())
+        result
     }
 }
 

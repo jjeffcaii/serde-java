@@ -80,7 +80,7 @@ where
 }
 
 /// Lets a `Xxx(ExtendsLayout<Inner, Parent>)` wrapper type delegate its own
-/// `JavaSerializable` to this impl, so it can be nested (e.g. inside `Reference<T>`)
+/// `JavaSerializable` to this impl, so it can be nested (e.g. inside `Arc<T>`)
 /// rather than only usable as a top-level `JavaWriteable`.
 impl<T, P> JavaSerializable for ExtendsLayout<T, P>
 where
@@ -119,31 +119,28 @@ where
 
         let old = w.set_block_data_mode(true);
 
-        let h = w.begin_object(&c_class)?;
+        let result = (|| {
+            let handle = w.begin_object(&c_class)?;
+            w.with_current_object(handle, |w| {
+                w.with_dyn(|w| a.write_object(w))?;
+                if a_class.flags().contains(ClassFlags::WRITE_METHOD) {
+                    w.end()?;
+                }
 
-        // A
-        {
-            w.with_dyn(|w| a.write_object(w))?;
-            if a_class.flags().contains(ClassFlags::WRITE_METHOD) {
-                w.end()?;
-            }
-        }
+                w.with_dyn(|w| b.write_object(w))?;
+                if b_class.flags().contains(ClassFlags::WRITE_METHOD) {
+                    w.end()?;
+                }
 
-        // B
-        w.with_dyn(|w| b.write_object(w))?;
-        if b_class.flags().contains(ClassFlags::WRITE_METHOD) {
-            w.end()?;
-        }
-
-        // C
-        w.with_dyn(|w| c.write_object(w))?;
-        if c_class.flags().contains(ClassFlags::WRITE_METHOD) {
-            w.end()?;
-        }
-
+                w.with_dyn(|w| c.write_object(w))?;
+                if c_class.flags().contains(ClassFlags::WRITE_METHOD) {
+                    w.end()?;
+                }
+                Ok(())
+            })
+        })();
         w.set_block_data_mode(old);
-
-        Ok(())
+        result
     }
 }
 

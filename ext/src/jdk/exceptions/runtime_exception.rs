@@ -3,10 +3,10 @@ use super::stack_trace_element::StackTraceElement;
 use super::throwable::Throwable;
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, ObjectWriter, Reference,
-    ReferenceID,
+    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
 };
 use std::io;
+use std::sync::Arc;
 
 static CLASS_OF_RUNTIME_EXCEPTION: Lazy<Class> = Lazy::new(|| {
     Class::builder("java.lang.RuntimeException", -7034897190745766939)
@@ -30,7 +30,7 @@ impl JavaSerializable for Inner {
 }
 
 #[derive(Clone)]
-pub struct RuntimeException<C = ReferenceID>(ExtendsLayout<Inner, Exception<C>>);
+pub struct RuntimeException<C = ()>(ExtendsLayout<Inner, Exception<C>>);
 
 impl<C> RuntimeException<C> {
     pub(crate) fn new(parent: Exception<C>) -> Self {
@@ -44,7 +44,7 @@ impl<C> RuntimeException<C> {
         }
     }
 
-    pub fn set_cause(&mut self, cause: Reference<C>) {
+    pub fn set_cause(&mut self, cause: C) {
         self.0.parent_mut().set_cause(cause)
     }
 }
@@ -57,7 +57,7 @@ impl<C> JavaObject for RuntimeException<C> {
 
 impl<C> JavaSerializable for RuntimeException<C>
 where
-    C: JavaSerializable + JavaObject + 'static,
+    C: JavaWriteable,
 {
     fn write_fields(&self, _: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         Ok(())
@@ -84,19 +84,13 @@ impl<'a> RuntimeExceptionBuilder<'a> {
         self
     }
 
-    pub fn build(self) -> Reference<RuntimeException<ReferenceID>> {
-        let ex = Reference::new(self.build_::<ReferenceID>());
-
-        // bind cause to self
-        {
-            let cause = Reference::new(ex.id());
-            ex.borrow_mut().set_cause(cause);
-        }
-
-        ex
+    pub fn build(self) -> Arc<RuntimeException> {
+        let mut ex = self.build_::<()>();
+        ex.0.parent_mut().set_self_cause();
+        Arc::new(ex)
     }
 
-    pub fn build_with_cause<C>(self, cause: &Reference<C>) -> RuntimeException<C> {
+    pub fn build_with_cause<C: Clone>(self, cause: &C) -> RuntimeException<C> {
         let mut ex = self.build_::<C>();
 
         ex.set_cause(Clone::clone(cause));
@@ -173,7 +167,7 @@ mod tests {
         .class_loader_name("app")
         .build();
 
-        let ex = RuntimeException::<ReferenceID>::builder()
+        let ex = RuntimeException::<()>::builder()
             .detail_message("fake")
             .stack_trace(stack)
             .build();
@@ -225,7 +219,7 @@ mod tests {
         };
 
         let root = {
-            RuntimeException::<ReferenceID>::builder()
+            RuntimeException::<()>::builder()
                 .detail_message("root")
                 .stack_trace(stacker(9))
                 .build()

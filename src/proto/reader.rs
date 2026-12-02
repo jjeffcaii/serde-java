@@ -359,7 +359,7 @@ where
                 // class name
                 let class_name = self.get_string16()?;
 
-                debug!("read class_name {}", class_name.as_ref());
+                debug!("read class_name {}", class_name);
 
                 // SUID
                 let suid = self.get_i64()?;
