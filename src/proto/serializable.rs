@@ -3,6 +3,9 @@ use super::class::Class;
 use super::object::ObjectView;
 use super::writer::{ArrayWriter, ObjectWriter, Writer};
 use std::io;
+use std::io::Write;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// Defines how a type writes its own field values into the serialization stream — the
 /// counterpart of Java's `Serializable` interface plus an optional custom
@@ -128,6 +131,7 @@ pub trait JavaSerializable {
     ///
     /// `ptr` is just an identity key — common choices are the instance's memory address
     /// (`self as *const Self as usize`) or some business-stable id.
+    #[deprecated]
     fn virtual_ptr(&self) -> Option<usize> {
         None
     }
@@ -257,6 +261,54 @@ where
         for next in self {
             next.write_to(w)?;
         }
+        Ok(())
+    }
+}
+
+impl<T: JavaObject> JavaObject for Rc<T> {
+    fn class() -> Class {
+        T::class()
+    }
+}
+
+impl<T: JavaObject> JavaObject for Arc<T> {
+    fn class() -> Class {
+        T::class()
+    }
+}
+
+impl<T> JavaWriteable for Rc<T>
+where
+    T: JavaSerializable + JavaObject,
+{
+    #[inline]
+    fn write_to(&self, w: &mut ObjectWriter<&mut dyn Write>) -> io::Result<()> {
+        let class = T::class();
+        let obj = {
+            // get the raw pointer as the key of object_handles
+            let ptr = std::ptr::addr_of!(**self) as usize;
+            ObjectView::<T, ()>::builder(class, self).key(ptr).build()
+        };
+        obj.write_to(w)?;
+        Ok(())
+    }
+}
+
+impl<T> JavaWriteable for Arc<T>
+where
+    T: JavaSerializable + JavaObject,
+{
+    #[inline]
+    fn write_to(&self, w: &mut ObjectWriter<&mut dyn Write>) -> io::Result<()> {
+        let class = T::class();
+        let obj = {
+            // get the raw pointer as the key of object_handles
+            let ptr = std::ptr::addr_of!(**self) as usize;
+            ObjectView::<T, ()>::builder(class, self).key(ptr).build()
+        };
+
+        obj.write_to(w)?;
+
         Ok(())
     }
 }

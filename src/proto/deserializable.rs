@@ -2,6 +2,8 @@ use super::{Reference, reader::ObjectReader};
 use crate::astr::AtomString;
 use crate::{Class, ClassFlags, JavaObject};
 use std::io;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// Typed value reads from an existing object stream.
 ///
@@ -64,11 +66,25 @@ pub trait JavaDeserializable: Sized {
         R: io::Read;
 }
 
+impl<T: JavaDeserializable> JavaDeserializable for Arc<T> {
+    fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        T::read_object(r).map(Arc::new)
+    }
+}
+
+impl<T: JavaDeserializable> JavaDeserializable for Rc<T> {
+    fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        T::read_object(r).map(Rc::new)
+    }
+}
+
 /// Reads a value from an existing [`ObjectReader`].
 ///
 /// Object types implementing [`JavaObject`] and [`JavaDeserializable`] can be
-/// read by value with `Clone + Send + Sync + 'static`. A Java back-reference
-/// clones its decoded target. Use [`Reference<T>`] to preserve shared identity.
+/// read by value with `Clone + 'static`. A Java back-reference clones its
+/// decoded target, which must have been read as the same Rust type.
+/// `Arc<T>` and `Rc<T>` preserve the identity of completed objects.
+/// Use [`Reference<T>`] for references to objects still being decoded.
 pub trait JavaReadable {
     /// The value produced by the read.
     type Item;
@@ -86,7 +102,7 @@ pub trait JavaReadableExt<T> {
     fn from_bytes(bytes: &[u8]) -> io::Result<T>;
 }
 
-impl<T: JavaDeserializable + JavaObject + Clone + Send + Sync + 'static> JavaReadable for T {
+impl<T: JavaDeserializable + JavaObject + Clone + 'static> JavaReadable for T {
     type Item = T;
 
     fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Item> {
@@ -186,7 +202,7 @@ where
 
 impl<R, T> Reader<T> for ObjectReader<R>
 where
-    T: JavaObject + JavaDeserializable + Clone + Send + Sync + 'static,
+    T: JavaObject + JavaDeserializable + Clone + 'static,
     R: io::Read,
 {
     fn read(&mut self) -> io::Result<T> {
@@ -275,7 +291,7 @@ impl<R: io::Read> Reader<isize> for ObjectReader<R> {
 
 impl<R, T> ArrayReader<T> for ObjectReader<R>
 where
-    T: JavaObject + JavaDeserializable + Clone + Send + Sync + 'static,
+    T: JavaObject + JavaDeserializable + Clone + 'static,
     R: io::Read,
 {
     fn read_all(&mut self) -> io::Result<Vec<T>> {

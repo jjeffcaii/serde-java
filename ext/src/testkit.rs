@@ -14,11 +14,10 @@ use anyhow::{Context, ensure};
 ///
 /// Returns an error if JBang cannot be started, `Ser.java` exits unsuccessfully,
 /// or its standard output cannot be decoded as hexadecimal bytes.
-pub(crate) fn serialize(
-    target_class: &str,
-    classes: &[&str],
-    json: &str,
-) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn serialize<A>(target_class: &str, classes: &[&str], json: A) -> anyhow::Result<Vec<u8>>
+where
+    A: AsRef<str>,
+{
     let mut command = Command::new("jbang");
 
     let basedir = {
@@ -32,7 +31,7 @@ pub(crate) fn serialize(
     }
 
     let output = command
-        .args(["-n", target_class, "-j", json])
+        .args(["-n", target_class, "-j", json.as_ref()])
         .output()
         .context("failed to run jbang Ser.java")?;
     ensure!(

@@ -15,6 +15,7 @@ use std::{fmt, io};
 /// identity and for back-references to objects still being decoded.
 ///
 /// Strong reference cycles must be broken explicitly to release their objects.
+#[deprecated]
 pub struct Reference<T>(Arc<RwLock<Option<T>>>);
 
 impl<T> fmt::Debug for Reference<T> {
@@ -124,7 +125,7 @@ impl<T: JavaObject> JavaObject for Reference<T> {
 
 impl<T> Reference<T>
 where
-    T: JavaObject + JavaDeserializable + Send + Sync + 'static,
+    T: JavaObject + JavaDeserializable + 'static,
 {
     pub(crate) fn read_owned<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<T>
     where
@@ -185,7 +186,7 @@ where
 
 impl<T> JavaReadable for Reference<T>
 where
-    T: JavaObject + JavaDeserializable + Send + Sync + 'static,
+    T: JavaObject + JavaDeserializable + 'static,
 {
     type Item = Self;
 
@@ -201,6 +202,7 @@ where
     }
 }
 
+#[deprecated]
 pub struct ReferenceID(usize);
 
 impl JavaObject for ReferenceID {

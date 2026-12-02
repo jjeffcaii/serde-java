@@ -7,11 +7,13 @@ use hashbrown::HashMap;
 use std::any::Any;
 use std::io::{self, BufRead as _, Read as _};
 
+/// Reads a Java object stream. The handle cache can retain single-threaded
+/// values such as `Rc<T>`, so the reader cannot be sent or shared across threads.
 pub struct ObjectReader<R> {
     r: io::BufReader<R>,
     stab: HashMap<u32, AtomString>,
     ctab: HashMap<u32, Class>,
-    pub(crate) object_handles: HashMap<u32, Box<dyn Any + Send + Sync>>,
+    pub(crate) object_handles: HashMap<u32, Box<dyn Any>>,
     pub(crate) reference_read_failed: bool,
     next_handle: u32,
     blkmode: bool,
