@@ -72,7 +72,7 @@ pub trait JavaObject: Sized {
 pub use class::{Class, ClassBuilder, ClassFlags, Field, FieldBuilder, FieldKind};
 pub use deserializable::{
     ArrayReader, JavaDeserializable, JavaFieldsDeserializable, JavaReadable, JavaReadableExt,
-    Reader,
+    ObjectField, Reader,
 };
 pub use extends::{Extends, ExtendsLayout};
 pub use reader::ObjectReader;

@@ -19,15 +19,15 @@ serde-java реализует на Rust [протокол потоковой с�
 
 | Crate | Версия в рабочей области |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.7"
+serde-java = "0.0.8"
 
 # необязательно: готовые типы JDK (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.7"
+serde-java-ext = "0.0.8"
 ```
 
 Нужен набор инструментов Rust с поддержкой редакции 2024. Макросы `JavaSerialize` и `JavaDeserialize` доступны через возможность `derive`, включённую по умолчанию. Для ручной реализации трейтов можно задать `default-features = false`.
@@ -370,7 +370,7 @@ let error: Throwable = Throwable::<()>::builder()
 let bytes = error.to_bytes()?;
 ```
 
-`Throwable` записывает сообщение, причину и стек вызовов. Для подавленных исключений записывается пустой список. `set_self_cause()` кодирует неуказанную причину как Java-ссылку на себя, а `set_cause(cause)` задаёт явную причину. Построители `Exception`, `RuntimeException` и `Error` возвращают `Arc` и по умолчанию задают ссылку на себя. Метод `build_with_cause(&cause)` принимает другое исключение.
+`Throwable` записывает сообщение, причину и стек вызовов. Для подавленных исключений записывается пустой список. `set_cause(Some(Cause::This))` кодирует неуказанную причину как Java-ссылку на себя, а `set_cause(Some(Cause::Other(cause)))` задаёт явную причину. Построители `Exception`, `RuntimeException` и `Error` возвращают `Arc` и по умолчанию задают ссылку на себя. Метод `build_with_cause(&cause)` принимает другое исключение.
 
 ### Идентичность объектов
 

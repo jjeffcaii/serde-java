@@ -14,6 +14,13 @@ pub trait Reader<T> {
     fn read(&mut self) -> io::Result<T>;
 }
 
+/// A nullable object field that can also refer to its enclosing object.
+pub enum ObjectField<T> {
+    Null,
+    SelfReference,
+    Value(T),
+}
+
 /// Typed reads for Java arrays. The element type selects the expected Java
 /// array class, which [`ObjectReader`] checks before reading the elements.
 pub trait ArrayReader<T> {
@@ -138,6 +145,18 @@ where
     }
 }
 
+impl JavaReadable for () {
+    type Item = Self;
+
+    fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        if r.read_null()? {
+            Ok(())
+        } else {
+            Err(io::Error::new(io::ErrorKind::InvalidData, "expected null"))
+        }
+    }
+}
+
 impl<R> Reader<bool> for ObjectReader<R>
 where
     R: io::Read,
@@ -216,20 +235,8 @@ impl<R: io::Read> ObjectReader<R> {
         T: JavaObject + JavaDeserializable + Clone + 'static,
     {
         let result = self.with_block_data_mode(false, |r| {
-            if r.peek()? == TC_REFERENCE {
-                r.advance(1)?;
-                let handle = r.get_u32()?;
-                return r
-                    .object_handles
-                    .get(&handle)
-                    .and_then(|object| object.downcast_ref::<T>())
-                    .cloned()
-                    .ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "invalid or unresolved object reference",
-                        )
-                    });
+            if let Some(handle) = r.read_object_reference()? {
+                return r.resolve_object_reference(handle);
             }
 
             let class = r.begin_object()?;
@@ -237,7 +244,10 @@ impl<R: io::Read> ObjectReader<R> {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             let handle = r.alloc_handle();
-            let value = r.read_class_data::<T>(&class)?;
+            let previous = r.current_object.replace(handle);
+            let value = r.read_class_data::<T>(&class);
+            r.current_object = previous;
+            let value = value?;
             r.object_handles.insert(handle, Box::new(value.clone()));
             Ok(value)
         });
@@ -246,6 +256,47 @@ impl<R: io::Read> ObjectReader<R> {
             self.object_handles.clear();
         }
         result
+    }
+
+    /// Reads an object field that uses a reference to its enclosing object as a sentinel.
+    /// Other references must resolve to completed objects of the same Rust type.
+    pub fn read_object_field<T>(&mut self) -> io::Result<ObjectField<T>>
+    where
+        T: JavaReadable<Item = T> + Clone + 'static,
+    {
+        self.with_block_data_mode(false, |r| {
+            if r.read_null()? {
+                return Ok(ObjectField::Null);
+            }
+            if let Some(handle) = r.read_object_reference()? {
+                if r.current_object == Some(handle) {
+                    return Ok(ObjectField::SelfReference);
+                }
+                return r.resolve_object_reference(handle).map(ObjectField::Value);
+            }
+            T::read_from(r).map(ObjectField::Value)
+        })
+    }
+
+    fn read_object_reference(&mut self) -> io::Result<Option<u32>> {
+        if self.peek()? != TC_REFERENCE {
+            return Ok(None);
+        }
+        self.advance(1)?;
+        self.get_u32().map(Some)
+    }
+
+    fn resolve_object_reference<T: Clone + 'static>(&self, handle: u32) -> io::Result<T> {
+        self.object_handles
+            .get(&handle)
+            .and_then(|object| object.downcast_ref::<T>())
+            .cloned()
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or unresolved object reference",
+                )
+            })
     }
 
     /// Reads a single class's data without consuming an object header or handle.

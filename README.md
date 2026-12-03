@@ -22,15 +22,15 @@ default field serialization, or implement the traits directly for classes with c
 
 | Crate | Workspace version |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.7"
+serde-java = "0.0.8"
 
 # optional: pre-built JDK types (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.7"
+serde-java-ext = "0.0.8"
 ```
 
 Requires a Rust toolchain supporting edition 2024.
@@ -430,7 +430,7 @@ let bytes = error.to_bytes()?;
 ```
 
 `Throwable` writes the message, cause, and stack trace. It writes an empty list for suppressed exceptions.
-Use `set_self_cause()` to encode Java's self-reference for an unspecified cause, or `set_cause(cause)`
+Use `set_cause(Some(Cause::This))` to encode Java's self-reference for an unspecified cause, or `set_cause(Some(Cause::Other(cause)))`
 for an explicit cause. The `Exception`, `RuntimeException`, and `Error` builders return an `Arc`
 and set the self-reference by default. Use `build_with_cause(&cause)` to supply another exception.
 

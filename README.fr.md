@@ -19,15 +19,15 @@ Un programme Rust peut écrire des flux lisibles par `java.io.ObjectInputStream`
 
 | Crate | Version dans le workspace |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.7"
+serde-java = "0.0.8"
 
 # facultatif : types JDK prédéfinis (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.7"
+serde-java-ext = "0.0.8"
 ```
 
 La chaîne d’outils doit prendre en charge l’édition 2024 de Rust. `JavaSerialize` et `JavaDeserialize` sont disponibles via la fonctionnalité `derive`, activée par défaut. Pour implémenter les traits à la main, vous pouvez spécifier `default-features = false`.
@@ -370,7 +370,7 @@ let error: Throwable = Throwable::<()>::builder()
 let bytes = error.to_bytes()?;
 ```
 
-`Throwable` écrit le message, la cause et la trace de pile. Il écrit une liste vide pour les exceptions supprimées. Utilisez `set_self_cause()` pour représenter une cause non renseignée par une autoréférence Java, ou `set_cause(cause)` pour spécifier une cause. Les builders d’`Exception`, `RuntimeException` et `Error` renvoient un `Arc` et configurent l’autoréférence par défaut. `build_with_cause(&cause)` accepte une autre exception.
+`Throwable` écrit le message, la cause et la trace de pile. Il écrit une liste vide pour les exceptions supprimées. Utilisez `set_cause(Some(Cause::This))` pour représenter une cause non renseignée par une autoréférence Java, ou `set_cause(Some(Cause::Other(cause)))` pour spécifier une cause. Les builders d’`Exception`, `RuntimeException` et `Error` renvoient un `Arc` et configurent l’autoréférence par défaut. `build_with_cause(&cause)` accepte une autre exception.
 
 ### Identité des objets
 

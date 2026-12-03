@@ -1,8 +1,9 @@
 use super::stack_trace_element::StackTraceElement;
-use super::throwable::{CLASS_OF_THROWABLE, Throwable};
+use super::throwable::{CLASS_OF_THROWABLE, Cause, Throwable};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, Extends, ExtendsLayout, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
+    Class, Extends, ExtendsLayout, JavaDeserializable, JavaObject, JavaReadable, JavaSerializable,
+    JavaWriteable, ObjectReader, ObjectWriter,
 };
 use std::io;
 use std::sync::Arc;
@@ -28,6 +29,12 @@ impl JavaSerializable for Inner {
     }
 }
 
+impl JavaDeserializable for Inner {
+    fn read_object<R: io::Read>(_: &mut ObjectReader<R>) -> io::Result<Self> {
+        Ok(Self)
+    }
+}
+
 #[derive(Clone)]
 pub struct Error<C = ()>(ExtendsLayout<Inner, Throwable<C>>);
 
@@ -43,7 +50,7 @@ impl<C> Error<C> {
         }
     }
 
-    pub fn set_cause(&mut self, cause: C) {
+    pub fn set_cause(&mut self, cause: Option<Cause<C>>) {
         self.0.parent_mut().set_cause(cause);
     }
 }
@@ -51,6 +58,12 @@ impl<C> Error<C> {
 impl<C> JavaObject for Error<C> {
     fn class() -> Class {
         Clone::clone(&CLASS_OF_ERROR)
+    }
+}
+
+impl<C: JavaReadable<Item = C> + Clone + 'static> JavaDeserializable for Error<C> {
+    fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        ExtendsLayout::read_object(r).map(Self)
     }
 }
 
@@ -88,14 +101,14 @@ impl<'a> ErrorBuilder<'a> {
 
     pub fn build(self) -> Arc<Error> {
         let mut ex = self.build_::<()>();
-        ex.0.parent_mut().set_self_cause();
+        ex.set_cause(Some(Cause::This));
         Arc::new(ex)
     }
 
     pub fn build_with_cause<C: Clone>(self, cause: &C) -> Error<C> {
         let mut ex = self.build_::<C>();
 
-        ex.set_cause(Clone::clone(cause));
+        ex.set_cause(Some(Cause::Other(cause.clone())));
 
         ex
     }
@@ -129,7 +142,7 @@ mod tests {
     use super::*;
 
     use crate::jdk::exceptions::{FormatFlags, StackTraceElement};
-    use serde_java::JavaWriteableExt;
+    use serde_java::{JavaReadableExt, JavaWriteableExt};
     use std::io;
 
     fn init() {
@@ -176,6 +189,24 @@ mod tests {
             hex::encode(&raw)
         );
 
+        let decoded = Error::<()>::from_bytes(&raw)?;
+        assert_eq!(decoded.0.parent().detail_message(), Some("fake"));
+        assert_eq!(
+            decoded.0.parent().stack_trace(),
+            ex.0.parent().stack_trace()
+        );
+        assert_eq!(decoded.to_bytes()?, raw);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_java_lang_error_with_explicit_cause() -> io::Result<()> {
+        let cause = Error::<()>::builder().detail_message("root").build();
+        let error = Error::<()>::builder().build_with_cause(&cause);
+        let raw = error.to_bytes()?;
+        let decoded = Error::<Arc<Error>>::from_bytes(&raw)?;
+        assert_eq!(decoded.to_bytes()?, raw);
         Ok(())
     }
 }

@@ -19,15 +19,15 @@ Rust 程序可以写出供 `java.io.ObjectInputStream` 读取的流，也可以�
 
 | Crate | 工作区版本 |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.7"
+serde-java = "0.0.8"
 
 # 可选：内置 JDK 类型 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.7"
+serde-java-ext = "0.0.8"
 ```
 
 需要支持 Rust 2024 edition 的工具链。
@@ -376,7 +376,7 @@ let error: Throwable = Throwable::<()>::builder()
 let bytes = error.to_bytes()?;
 ```
 
-`Throwable` 写入异常消息、原因和堆栈跟踪，并将 suppressed exceptions 写成空列表。使用 `set_self_cause()` 将未指定的原因编码为 Java 自引用，或使用 `set_cause(cause)` 指定原因。`Exception`、`RuntimeException` 和 `Error` 的构建器返回 `Arc`，默认使用自引用作为原因。可以通过 `build_with_cause(&cause)` 提供另一个异常。
+`Throwable` 写入异常消息、原因和堆栈跟踪，并将 suppressed exceptions 写成空列表。使用 `set_cause(Some(Cause::This))` 将未指定的原因编码为 Java 自引用，或使用 `set_cause(Some(Cause::Other(cause)))` 指定原因。`Exception`、`RuntimeException` 和 `Error` 的构建器返回 `Arc`，默认使用自引用作为原因。可以通过 `build_with_cause(&cause)` 提供另一个异常。
 
 ### 对象标识
 

@@ -16,6 +16,7 @@ pub struct ObjectReader<R> {
     pub(crate) object_handles: HashMap<u32, Box<dyn Any>>,
     pub(crate) reference_read_failed: bool,
     next_handle: u32,
+    pub(crate) current_object: Option<u32>,
     blkmode: bool,
     block_remaining: usize,
 }
@@ -42,6 +43,7 @@ where
             object_handles: Default::default(),
             reference_read_failed: false,
             next_handle: BASE_WIRE_HANDLE,
+            current_object: None,
             blkmode: false,
             block_remaining: 0,
         };

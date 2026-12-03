@@ -3,7 +3,9 @@ use crate::jdk::EmptyList;
 
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Class, ClassFlags, Field, JavaObject, JavaSerializable, JavaWriteable, ObjectWriter,
+    ArrayReader, Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable,
+    JavaObject, JavaReadable, JavaSerializable, JavaWriteable, ObjectField, ObjectReader,
+    ObjectWriter, Reader,
 };
 use std::io;
 use std::sync::Arc;
@@ -20,24 +22,30 @@ pub(crate) static CLASS_OF_THROWABLE: Lazy<Class> = Lazy::new(|| {
         .build()
 });
 
+/// A Java throwable with an optional cause of the Rust type `C`.
+///
+/// Reading supports null or empty suppressed-exception lists. Use a readable
+/// cause type for streams that supply a cause other than null or self.
 #[derive(Clone)]
 pub struct Throwable<C = ()> {
     inner: Inner,
-    cause: Cause<C>,
+    cause: Option<Cause<C>>,
 }
 
+/// The cause of a Java throwable. An absent cause is represented by `None`.
 #[derive(Clone)]
-enum Cause<C> {
-    Null,
+pub enum Cause<C> {
+    /// The throwable itself, Java's sentinel for an uninitialized cause.
     This,
+    /// An explicitly supplied cause.
     Other(C),
 }
 
 #[derive(Clone)]
 pub struct Inner {
     detail_message: Option<String>,
-    stack_trace: Vec<StackTraceElement>,
-    suppressed_exceptions: (), // TODO: how to support suppressed_exceptions?
+    stack_trace: Option<Vec<StackTraceElement>>,
+    suppressed_exceptions: Option<Arc<EmptyList>>,
 }
 
 impl<C> Throwable<C> {
@@ -45,12 +53,9 @@ impl<C> Throwable<C> {
         ThrowableBuilder::default()
     }
 
-    pub fn set_cause(&mut self, cause: C) {
-        self.cause = Cause::Other(cause);
-    }
-
-    pub fn set_self_cause(&mut self) {
-        self.cause = Cause::This;
+    /// Sets the cause, or writes Java null when given `None`.
+    pub fn set_cause(&mut self, cause: Option<Cause<C>>) {
+        self.cause = cause;
     }
 
     pub fn detail_message(&self) -> Option<&str> {
@@ -58,7 +63,7 @@ impl<C> Throwable<C> {
     }
 
     pub fn stack_trace(&self) -> &[StackTraceElement] {
-        &self.inner.stack_trace
+        self.inner.stack_trace.as_deref().unwrap_or_default()
     }
 }
 
@@ -74,9 +79,9 @@ where
 {
     fn write_fields(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         match &self.cause {
-            Cause::Null => ().write_to(w)?,
-            Cause::This => w.write_self_reference()?,
-            Cause::Other(cause) => cause.write_to(w)?,
+            None => ().write_to(w)?,
+            Some(Cause::This) => w.write_self_reference()?,
+            Some(Cause::Other(cause)) => cause.write_to(w)?,
         }
 
         match &self.inner.detail_message {
@@ -84,10 +89,15 @@ where
             None => ().write_to(w)?,
         }
 
-        self.inner.stack_trace.write_to(w)?;
+        match &self.inner.stack_trace {
+            Some(stack) => stack.write_to(w)?,
+            None => ().write_to(w)?,
+        }
 
-        let _ = &self.inner.suppressed_exceptions;
-        EMPTY_SUPPRESSED_EXCEPTIONS.write_to(w)?;
+        match &self.inner.suppressed_exceptions {
+            Some(list) => list.write_to(w)?,
+            None => ().write_to(w)?,
+        }
 
         Ok(())
     }
@@ -95,6 +105,48 @@ where
     fn write_object(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
         self.default_write_object(w)?;
         Ok(())
+    }
+}
+
+impl<C: JavaReadable<Item = C> + Clone + 'static> JavaFieldsDeserializable for Throwable<C> {
+    type Fields = Self;
+
+    fn read_fields<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        let cause = match r.read_object_field::<C>()? {
+            ObjectField::Null => None,
+            ObjectField::SelfReference => Some(Cause::This),
+            ObjectField::Value(cause) => Some(Cause::Other(cause)),
+        };
+        let detail_message = if r.read_null()? {
+            None
+        } else {
+            Some(r.read()?)
+        };
+        let stack_trace = if r.read_null()? {
+            None
+        } else {
+            Some(r.read_all()?)
+        };
+        let suppressed_exceptions = if r.read_null()? {
+            None
+        } else {
+            Some(r.read()?)
+        };
+
+        Ok(Self {
+            inner: Inner {
+                detail_message,
+                stack_trace,
+                suppressed_exceptions,
+            },
+            cause,
+        })
+    }
+}
+
+impl<C: JavaReadable<Item = C> + Clone + 'static> JavaDeserializable for Throwable<C> {
+    fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+        Self::default_read_object(r)
     }
 }
 
@@ -127,14 +179,17 @@ impl<'a> ThrowableBuilder<'a> {
         let detail_message = detail_message.map(|s| s.to_owned());
         let inner = Inner {
             detail_message,
-            stack_trace,
-            suppressed_exceptions: (),
+            stack_trace: Some(stack_trace),
+            suppressed_exceptions: Some(Arc::clone(&EMPTY_SUPPRESSED_EXCEPTIONS)),
         };
 
-        Throwable {
-            inner,
-            cause: Cause::Null,
-        }
+        Throwable { inner, cause: None }
+    }
+
+    pub fn build_with_cause<C>(self, cause: Cause<C>) -> Throwable<C> {
+        let mut throwable = self.build();
+        throwable.set_cause(Some(cause));
+        throwable
     }
 }
 
@@ -143,7 +198,7 @@ mod tests {
     use super::*;
 
     use super::super::FormatFlags;
-    use serde_java::JavaWriteableExt;
+    use serde_java::{JavaReadableExt, JavaWriteableExt};
     use std::io;
 
     fn init() {
@@ -181,12 +236,10 @@ mod tests {
         .class_loader_name("app")
         .build();
 
-        let mut th: Throwable = Throwable::<()>::builder()
+        let th: Throwable = Throwable::<()>::builder()
             .detail_message("fake")
             .stack_trace(stack)
-            .build();
-
-        th.set_self_cause();
+            .build_with_cause(Cause::This);
 
         let raw = th.to_bytes()?;
 
@@ -195,6 +248,31 @@ mod tests {
             hex::encode(&raw)
         );
 
+        let decoded = Throwable::<()>::from_bytes(&raw)?;
+        assert!(matches!(decoded.cause, Some(Cause::This)));
+        assert_eq!(decoded.detail_message(), th.detail_message());
+        assert_eq!(decoded.stack_trace(), th.stack_trace());
+        assert_eq!(decoded.to_bytes()?, raw);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_throwable_with_explicit_cause() -> io::Result<()> {
+        let cause: Throwable = Throwable::<()>::builder().detail_message("cause").build();
+        let throwable: Throwable<Throwable> =
+            Throwable::<()>::builder().build_with_cause(Cause::Other(cause));
+
+        let raw = throwable.to_bytes()?;
+        let decoded = Throwable::<Throwable>::from_bytes(&raw)?;
+        assert_eq!(decoded.detail_message(), None);
+        assert!(decoded.stack_trace().is_empty());
+        let Some(Cause::Other(cause)) = &decoded.cause else {
+            panic!("expected an explicit cause");
+        };
+        assert_eq!(cause.detail_message(), Some("cause"));
+        assert!(cause.cause.is_none());
+        assert_eq!(decoded.to_bytes()?, raw);
         Ok(())
     }
 }

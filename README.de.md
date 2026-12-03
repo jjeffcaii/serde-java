@@ -19,15 +19,15 @@ Rust-Programme können Datenströme für `java.io.ObjectInputStream` schreiben u
 
 | Crate | Workspace-Version |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.7"
+serde-java = "0.0.8"
 
 # optional: vorgefertigte JDK-Typen (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.7"
+serde-java-ext = "0.0.8"
 ```
 
 Die Rust-Toolchain muss die Edition 2024 unterstützen. `JavaSerialize` und `JavaDeserialize` gehören zum standardmäßig aktiven Feature `derive`. Für manuelle Trait-Implementierungen kann man `default-features = false` setzen.
@@ -370,7 +370,7 @@ let error: Throwable = Throwable::<()>::builder()
 let bytes = error.to_bytes()?;
 ```
 
-`Throwable` schreibt Meldung, Ursache und Stacktrace. Für unterdrückte Ausnahmen schreibt es eine leere Liste. `set_self_cause()` codiert eine nicht angegebene Ursache als Java-Selbstreferenz. `set_cause(cause)` setzt eine explizite Ursache. Die Builder für `Exception`, `RuntimeException` und `Error` geben einen `Arc` zurück und setzen standardmäßig die Selbstreferenz. Mit `build_with_cause(&cause)` lässt sich eine andere Ausnahme angeben.
+`Throwable` schreibt Meldung, Ursache und Stacktrace. Für unterdrückte Ausnahmen schreibt es eine leere Liste. `set_cause(Some(Cause::This))` codiert eine nicht angegebene Ursache als Java-Selbstreferenz. `set_cause(Some(Cause::Other(cause)))` setzt eine explizite Ursache. Die Builder für `Exception`, `RuntimeException` und `Error` geben einen `Arc` zurück und setzen standardmäßig die Selbstreferenz. Mit `build_with_cause(&cause)` lässt sich eine andere Ausnahme angeben.
 
 ### Objektidentität
 

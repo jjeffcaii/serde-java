@@ -19,15 +19,15 @@ Rust から `java.io.ObjectInputStream` が読めるストリームを書き出�
 
 | Crate | ワークスペースのバージョン |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.7 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.7 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.7"
+serde-java = "0.0.8"
 
 # オプション：組み込みの JDK 型 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.7"
+serde-java-ext = "0.0.8"
 ```
 
 Rust 2024 エディションに対応するツールチェーンが必要です。`JavaSerialize` と `JavaDeserialize` は既定で有効な `derive` フィーチャーに含まれます。トレイトを手動実装する場合は `default-features = false` を指定できます。
@@ -370,7 +370,7 @@ let error: Throwable = Throwable::<()>::builder()
 let bytes = error.to_bytes()?;
 ```
 
-`Throwable` はメッセージ、原因、スタックトレースを書き出し、抑制された例外には空リストを使います。原因が未指定であることを Java の自己参照として表すには `set_self_cause()` を、明示的に指定するには `set_cause(cause)` を使います。`Exception`、`RuntimeException`、`Error` のビルダーは `Arc` を返し、既定では自己参照を設定します。別の例外は `build_with_cause(&cause)` で指定できます。
+`Throwable` はメッセージ、原因、スタックトレースを書き出し、抑制された例外には空リストを使います。原因が未指定であることを Java の自己参照として表すには `set_cause(Some(Cause::This))` を、明示的に指定するには `set_cause(Some(Cause::Other(cause)))` を使います。`Exception`、`RuntimeException`、`Error` のビルダーは `Arc` を返し、既定では自己参照を設定します。別の例外は `build_with_cause(&cause)` で指定できます。
 
 ### オブジェクトの同一性
 
