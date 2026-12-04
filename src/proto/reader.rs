@@ -154,20 +154,29 @@ where
             return Ok(None);
         }
 
+        self.with_lookahead(|r| {
+            r.with_block_data_mode(false, |r| match marker {
+                TC_OBJECT => r.begin_object().map(Some),
+                TC_ARRAY => r.begin_array().map(Some),
+                _ => {
+                    r.advance(1)?;
+                    let handle = r.get_u32()?;
+                    Ok(r.object_handles
+                        .get(&handle)
+                        .map(|(class, _)| class.clone()))
+                }
+            })
+        })
+    }
+
+    pub(crate) fn with_lookahead<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
         let position = self.r.position;
         let next_handle = self.next_handle;
         self.r.recording = true;
-        let result = self.with_block_data_mode(false, |r| match marker {
-            TC_OBJECT => r.begin_object().map(Some),
-            TC_ARRAY => r.begin_array().map(Some),
-            _ => {
-                r.advance(1)?;
-                let handle = r.get_u32()?;
-                Ok(r.object_handles
-                    .get(&handle)
-                    .map(|(class, _)| class.clone()))
-            }
-        });
+        let result = f(self);
         self.r.recording = false;
         self.r.position = position;
 

@@ -218,4 +218,89 @@ mod tests {
 
         Ok(())
     }
+
+    #[derive(Clone, JavaSerialize, JavaDeserialize)]
+    #[java(class="com.example.Message", serial_version_uid=-4356186667466042836)]
+    struct MessageWithArcWeak {
+        id: i64,
+        text: String,
+        #[java(
+            rename = "createdAt",
+            signature = "Ljava/util/Date;",
+            with = "crate::java::util::Date"
+        )]
+        created_at: u64,
+        sender: std::sync::Weak<Player>,
+        receiver: Arc<Player>,
+    }
+
+    #[derive(Clone, JavaSerialize, JavaDeserialize)]
+    #[java(class="com.example.Message", serial_version_uid=-4356186667466042836)]
+    struct MessageWithRcWeak {
+        id: i64,
+        text: String,
+        #[java(
+            rename = "createdAt",
+            signature = "Ljava/util/Date;",
+            with = "crate::java::util::Date"
+        )]
+        created_at: u64,
+        sender: Rc<Player>,
+        receiver: std::rc::Weak<Player>,
+    }
+
+    #[test]
+    fn test_derive_weak_fields_match_jvm() -> anyhow::Result<()> {
+        let player = Player::new(1, "Foobar");
+        let id = 1;
+        let text = "hello";
+        let created_at = 1796128764000u64;
+        let fixture = jser(
+            Message::class().name(),
+            &["testdata/Message.java", "testdata/Player.java"],
+            json!({
+                "id": id,
+                "text": text,
+                "createdAt": created_at,
+                "receiver": {"id": player.id, "name": &player.name},
+                "sender": {"$ref": "$.receiver"},
+            })
+            .to_string(),
+        )?;
+
+        let receiver = Arc::new(player.clone());
+        let arc_message = MessageWithArcWeak {
+            id,
+            text: text.into(),
+            created_at,
+            sender: Arc::downgrade(&receiver),
+            receiver,
+        };
+        assert_eq!(arc_message.to_bytes()?, fixture);
+        let decoded = MessageWithArcWeak::from_bytes(&fixture)?;
+        let sender = decoded
+            .sender
+            .upgrade()
+            .expect("receiver keeps sender alive");
+        assert!(Arc::ptr_eq(&sender, &decoded.receiver));
+        assert_eq!(*sender, player);
+
+        let sender = Rc::new(player.clone());
+        let rc_message = MessageWithRcWeak {
+            id,
+            text: text.into(),
+            created_at,
+            receiver: Rc::downgrade(&sender),
+            sender,
+        };
+        assert_eq!(rc_message.to_bytes()?, fixture);
+        let decoded = MessageWithRcWeak::from_bytes(&fixture)?;
+        let receiver = decoded
+            .receiver
+            .upgrade()
+            .expect("sender keeps receiver alive");
+        assert!(Rc::ptr_eq(&receiver, &decoded.sender));
+        assert_eq!(*receiver, player);
+        Ok(())
+    }
 }

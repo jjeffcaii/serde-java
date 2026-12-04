@@ -279,3 +279,25 @@ where
         Ok(())
     }
 }
+
+macro_rules! impl_weak_writeable {
+    ($module:ident) => {
+        impl<T: JavaObject> JavaObject for std::$module::Weak<T> {
+            fn class() -> Class {
+                T::class()
+            }
+        }
+
+        impl<T: JavaSerializable + JavaObject> JavaWriteable for std::$module::Weak<T> {
+            fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
+                match self.upgrade() {
+                    Some(strong) => strong.write_to(w),
+                    None => ().write_to(w),
+                }
+            }
+        }
+    };
+}
+
+impl_weak_writeable!(rc);
+impl_weak_writeable!(sync);

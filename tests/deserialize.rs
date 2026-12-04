@@ -190,3 +190,54 @@ fn test_scalar_types() {
         value
     );
 }
+
+#[test]
+fn test_weak_fields_share_strong_object_handles() -> std::io::Result<()> {
+    use std::{rc, sync};
+
+    #[derive(JavaSerialize, JavaDeserialize)]
+    #[java(class = "WeakTarget", serial_version_uid = 1)]
+    struct Target {
+        id: i32,
+    }
+
+    #[derive(Clone, JavaSerialize, JavaDeserialize)]
+    #[java(class = "WeakFields", serial_version_uid = 1)]
+    struct Fields {
+        arc_strong: sync::Arc<Target>,
+        arc_weak: sync::Weak<Target>,
+        rc_first: rc::Weak<Target>,
+        rc_strong: rc::Rc<Target>,
+        weak_array: Vec<rc::Weak<Target>>,
+    }
+
+    let arc = sync::Arc::new(Target { id: 1 });
+    let rc = rc::Rc::new(Target { id: 2 });
+    let expired = rc::Rc::downgrade(&rc::Rc::new(Target { id: 3 }));
+    let original = Fields {
+        arc_weak: sync::Arc::downgrade(&arc),
+        arc_strong: arc,
+        rc_first: rc::Rc::downgrade(&rc),
+        weak_array: vec![rc::Rc::downgrade(&rc), expired],
+        rc_strong: rc,
+    };
+
+    let bytes = original.to_bytes()?;
+    let decoded = Fields::from_bytes(&bytes)?;
+    let arc = decoded.arc_weak.upgrade().unwrap();
+    let first_rc = decoded.rc_first.upgrade().unwrap();
+    let array_rc = decoded.weak_array[0].upgrade().unwrap();
+    assert!(sync::Arc::ptr_eq(&arc, &decoded.arc_strong));
+    assert!(rc::Rc::ptr_eq(&first_rc, &decoded.rc_strong));
+    assert!(rc::Rc::ptr_eq(&array_rc, &decoded.rc_strong));
+    assert!(decoded.weak_array[1].upgrade().is_none());
+    assert_eq!(decoded.to_bytes()?, bytes);
+
+    let bytes = original.arc_weak.to_bytes()?;
+    let mut reader = ObjectReader::new(bytes.as_slice())?;
+    let weak: sync::Weak<Target> = reader.read()?;
+    assert_eq!(weak.upgrade().unwrap().id, 1);
+    drop(reader);
+    assert!(weak.upgrade().is_none());
+    Ok(())
+}

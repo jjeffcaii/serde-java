@@ -91,6 +91,11 @@ impl<T: JavaDeserializable> JavaDeserializable for Rc<T> {
 /// read by value with `Clone + 'static`. A Java back-reference clones its
 /// decoded target, which must have been read as the same Rust type.
 /// `Arc<T>` and `Rc<T>` preserve the identity of completed objects.
+/// Both kinds of `Weak<T>` read through their corresponding strong pointer
+/// type, so both can resolve the same handle. Java null becomes an empty
+/// weak pointer. A weak pointer can be upgraded while the reader's cache or
+/// the caller holds a strong pointer. A weak root read with `from_bytes`
+/// expires when the temporary reader is dropped.
 /// Back-references to objects still being decoded return `InvalidData`.
 pub trait JavaReadable {
     /// The value produced by the read.
@@ -156,6 +161,37 @@ impl JavaReadable for () {
         }
     }
 }
+
+macro_rules! impl_weak_readable {
+    ($module:ident, $strong:ident) => {
+        impl<R: io::Read, T> Reader<std::$module::Weak<T>> for ObjectReader<R>
+        where
+            T: JavaObject + JavaDeserializable + 'static,
+        {
+            fn read(&mut self) -> io::Result<std::$module::Weak<T>> {
+                if self.read_null()? {
+                    return Ok(std::$module::Weak::new());
+                }
+                let strong: $strong<T> = self.read()?;
+                Ok($strong::downgrade(&strong))
+            }
+        }
+
+        impl<T> JavaReadable for std::$module::Weak<T>
+        where
+            T: JavaObject + JavaDeserializable + 'static,
+        {
+            type Item = Self;
+
+            fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+                Reader::read(r)
+            }
+        }
+    };
+}
+
+impl_weak_readable!(rc, Rc);
+impl_weak_readable!(sync, Arc);
 
 impl<R> Reader<bool> for ObjectReader<R>
 where
@@ -269,11 +305,12 @@ impl<R: io::Read> ObjectReader<R> {
             if r.read_null()? {
                 return Ok(ObjectField::Null);
             }
-            if let Some(handle) = r.read_object_reference()? {
-                if r.current_object == Some(handle) {
+            if r.peek()? == TC_REFERENCE {
+                let handle = r.with_lookahead(Self::read_object_reference)?;
+                if handle.is_some() && handle == r.current_object {
+                    r.read_object_reference()?;
                     return Ok(ObjectField::SelfReference);
                 }
-                return r.resolve_object_reference(handle).map(ObjectField::Value);
             }
             T::read_from(r).map(ObjectField::Value)
         })
@@ -368,7 +405,7 @@ impl<R: io::Read> Reader<isize> for ObjectReader<R> {
 
 impl<R, T> ArrayReader<T> for ObjectReader<R>
 where
-    T: JavaObject + JavaDeserializable + Clone + 'static,
+    T: JavaObject + JavaReadable<Item = T>,
     R: io::Read,
 {
     fn read_all(&mut self) -> io::Result<Vec<T>> {
