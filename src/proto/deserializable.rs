@@ -248,7 +248,8 @@ impl<R: io::Read> ObjectReader<R> {
             let value = r.read_class_data::<T>(&class);
             r.current_object = previous;
             let value = value?;
-            r.object_handles.insert(handle, Box::new(value.clone()));
+            r.object_handles
+                .insert(handle, (class, Box::new(value.clone())));
             Ok(value)
         });
         if result.is_err() {
@@ -289,7 +290,7 @@ impl<R: io::Read> ObjectReader<R> {
     fn resolve_object_reference<T: Clone + 'static>(&self, handle: u32) -> io::Result<T> {
         self.object_handles
             .get(&handle)
-            .and_then(|object| object.downcast_ref::<T>())
+            .and_then(|(_, object)| object.downcast_ref::<T>())
             .cloned()
             .ok_or_else(|| {
                 io::Error::new(

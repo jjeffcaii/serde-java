@@ -5,15 +5,64 @@ use crate::{Class, ClassFlags, Field, FieldKind};
 use byteorder::{BigEndian, ReadBytesExt};
 use hashbrown::HashMap;
 use std::any::Any;
-use std::io::{self, BufRead as _, Read as _};
+use std::io::{self, BufRead, Read};
+
+// Records consumed bytes during lookahead, then serves them again before the
+// underlying buffer. Descriptors can span buffers and the input need not seek.
+struct Lookahead<R> {
+    inner: io::BufReader<R>,
+    replay: Vec<u8>,
+    position: usize,
+    recording: bool,
+}
+
+impl<R: Read> Read for Lookahead<R> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if !self.recording && self.replay.is_empty() {
+            return self.inner.read(output);
+        }
+
+        let n = self.fill_buf()?.read(output)?;
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl<R: Read> BufRead for Lookahead<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.position < self.replay.len() {
+            Ok(&self.replay[self.position..])
+        } else {
+            self.inner.fill_buf()
+        }
+    }
+
+    fn consume(&mut self, n: usize) {
+        if self.position < self.replay.len() {
+            self.position += n.min(self.replay.len() - self.position);
+            if !self.recording && self.position == self.replay.len() {
+                self.replay.clear();
+                self.position = 0;
+            }
+        } else {
+            if self.recording {
+                let buffer = self.inner.buffer();
+                self.replay
+                    .extend_from_slice(&buffer[..n.min(buffer.len())]);
+                self.position = self.replay.len();
+            }
+            self.inner.consume(n);
+        }
+    }
+}
 
 /// Reads a Java object stream. The handle cache can retain single-threaded
 /// values such as `Rc<T>`, so the reader cannot be sent or shared across threads.
 pub struct ObjectReader<R> {
-    r: io::BufReader<R>,
+    r: Lookahead<R>,
     stab: HashMap<u32, AtomString>,
     ctab: HashMap<u32, Class>,
-    pub(crate) object_handles: HashMap<u32, Box<dyn Any>>,
+    pub(crate) object_handles: HashMap<u32, (Class, Box<dyn Any>)>,
     pub(crate) reference_read_failed: bool,
     next_handle: u32,
     pub(crate) current_object: Option<u32>,
@@ -33,10 +82,15 @@ where
     #[inline]
     pub fn with_capacity(r: R, capacity: usize) -> io::Result<ObjectReader<R>> {
         let mut r = ObjectReader {
-            r: if capacity == 0 {
-                io::BufReader::new(r)
-            } else {
-                io::BufReader::with_capacity(capacity, r)
+            r: Lookahead {
+                inner: if capacity == 0 {
+                    io::BufReader::new(r)
+                } else {
+                    io::BufReader::with_capacity(capacity, r)
+                },
+                replay: Vec::new(),
+                position: 0,
+                recording: false,
             },
             stab: Default::default(),
             ctab: Default::default(),
@@ -73,19 +127,56 @@ where
     #[inline]
     pub fn peek(&mut self) -> io::Result<u8> {
         self.check_reference_read()?;
-        let buf = {
-            let mut buf = self.r.buffer();
-            if buf.is_empty() {
-                buf = self.r.fill_buf()?;
-            }
-            buf
-        };
-
-        let first = buf
+        self.r
+            .fill_buf()?
             .first()
-            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+            .copied()
+            .ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+    }
 
-        Ok(*first)
+    /// Returns the next object or array's class without advancing the stream.
+    ///
+    /// Back-references to already decoded objects return their cached class.
+    /// Null, strings, block data, and end of stream return `None`. A truncated
+    /// or invalid descriptor returns an error and leaves the position unchanged.
+    pub fn peek_class(&mut self) -> io::Result<Option<Class>> {
+        self.check_reference_read()?;
+        if self.block_remaining != 0 {
+            return Ok(None);
+        }
+
+        let marker = match self.peek() {
+            Ok(marker) => marker,
+            Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        if !matches!(marker, TC_OBJECT | TC_ARRAY | TC_REFERENCE) {
+            return Ok(None);
+        }
+
+        let position = self.r.position;
+        let next_handle = self.next_handle;
+        self.r.recording = true;
+        let result = self.with_block_data_mode(false, |r| match marker {
+            TC_OBJECT => r.begin_object().map(Some),
+            TC_ARRAY => r.begin_array().map(Some),
+            _ => {
+                r.advance(1)?;
+                let handle = r.get_u32()?;
+                Ok(r.object_handles
+                    .get(&handle)
+                    .map(|(class, _)| class.clone()))
+            }
+        });
+        self.r.recording = false;
+        self.r.position = position;
+
+        for handle in next_handle..self.next_handle {
+            self.stab.remove(&handle);
+            self.ctab.remove(&handle);
+        }
+        self.next_handle = next_handle;
+        result
     }
 
     #[inline]
@@ -459,7 +550,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::proto::{JavaDeserializable, JavaFieldsDeserializable, ObjectReader, Reader};
+    use crate::proto::{
+        ArrayReader, JavaDeserializable, JavaFieldsDeserializable, ObjectReader, Reader, Writer,
+    };
     use crate::{
         Class, Extends, Field, JavaObject, JavaSerializable, JavaWriteable, JavaWriteableExt as _,
         ObjectWriter,
@@ -580,10 +673,12 @@ mod tests {
 
         impl JavaDeserializable for BlockFixture {
             fn read_object<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self> {
+                assert_eq!(r.peek_class()?, None);
                 let leading = r.read()?;
                 let value = Self::default_read_object(r)?;
                 let label = r.read()?;
                 let trailing = r.read()?;
+                assert_eq!(r.peek_class()?, None);
                 assert_eq!(
                     r.set_block_data_mode(false).unwrap_err().kind(),
                     io::ErrorKind::InvalidData
@@ -651,10 +746,66 @@ mod tests {
 
         let raw = tombili.to_bytes()?;
 
-        let class = ObjectReader::new(raw.as_slice())?.begin_object()?;
+        let mut reader = ObjectReader::with_capacity(raw.as_slice(), 1)?;
+        let class = Cat::class();
+        assert_eq!(reader.peek_class()?.as_ref(), Some(&class));
+        assert_eq!(reader.peek_class()?.as_ref(), Some(&class));
+        assert_eq!(reader.next_handle, super::BASE_WIRE_HANDLE);
+        assert!(reader.stab.is_empty());
+        assert!(reader.ctab.is_empty());
+        assert_eq!(reader.begin_object()?, class);
         info!("class: {:?}", class);
-        assert_eq!(Cat::class(), class);
 
+        let mut truncated = ObjectReader::with_capacity(&raw[..raw.len() / 2], 1)?;
+        for _ in 0..2 {
+            assert_eq!(
+                truncated.peek_class().unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+            assert_eq!(truncated.peek()?, super::TC_OBJECT);
+            assert_eq!(truncated.next_handle, super::BASE_WIRE_HANDLE);
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_peek_class_between_reads() -> Result<()> {
+        use std::sync::Arc;
+
+        let animal = Arc::new(Animal {
+            fly: false,
+            swim: true,
+            run: false,
+        });
+        let another = Arc::new(animal.as_ref().clone());
+        let mut bytes = Vec::new();
+        let mut writer = ObjectWriter::new(&mut bytes)?;
+        writer.with_dyn(|w| -> io::Result<()> {
+            animal.write_to(w)?;
+            another.write_to(w)?;
+            animal.write_to(w)?;
+            [1i32, 2].as_slice().write_to(w)?;
+            w.write(())?;
+            "after".write_to(w)
+        })?;
+
+        let mut reader = ObjectReader::with_capacity(bytes.as_slice(), 1)?;
+        let class = Animal::class();
+        assert_eq!(reader.peek_class()?.as_ref(), Some(&class));
+        let first: Arc<Animal> = reader.read()?;
+        assert_eq!(reader.peek_class()?.as_ref(), Some(&class));
+        let second: Arc<Animal> = reader.read()?;
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(reader.peek_class()?.as_ref(), Some(&class));
+        assert!(Arc::ptr_eq(&first, &reader.read()?));
+        assert_eq!(reader.peek_class()?, Some(Class::class_of_int_array()));
+        assert_eq!(ArrayReader::<i32>::read_all(&mut reader)?, [1, 2]);
+        assert_eq!(reader.peek_class()?, None);
+        assert!(reader.read_null()?);
+        assert_eq!(reader.peek_class()?, None);
+        assert_eq!(Reader::<String>::read(&mut reader)?, "after");
+        assert_eq!(reader.peek_class()?, None);
         Ok(())
     }
 
