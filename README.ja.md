@@ -19,15 +19,15 @@ Rust から `java.io.ObjectInputStream` が読めるストリームを書き出�
 
 | Crate | ワークスペースのバージョン |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.9 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.9 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.8"
+serde-java = "0.0.9"
 
 # オプション：組み込みの JDK 型 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.8"
+serde-java-ext = "0.0.9"
 ```
 
 Rust 2024 エディションに対応するツールチェーンが必要です。`JavaSerialize` と `JavaDeserialize` は既定で有効な `derive` フィーチャーに含まれます。トレイトを手動実装する場合は `default-features = false` を指定できます。

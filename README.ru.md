@@ -19,15 +19,15 @@ serde-java реализует на Rust [протокол потоковой с�
 
 | Crate | Версия в рабочей области |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.9 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.9 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.8"
+serde-java = "0.0.9"
 
 # необязательно: готовые типы JDK (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.8"
+serde-java-ext = "0.0.9"
 ```
 
 Нужен набор инструментов Rust с поддержкой редакции 2024. Макросы `JavaSerialize` и `JavaDeserialize` доступны через возможность `derive`, включённую по умолчанию. Для ручной реализации трейтов можно задать `default-features = false`.

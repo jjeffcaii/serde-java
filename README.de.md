@@ -19,15 +19,15 @@ Rust-Programme können Datenströme für `java.io.ObjectInputStream` schreiben u
 
 | Crate | Workspace-Version |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.8 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.8 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.9 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.9 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.8"
+serde-java = "0.0.9"
 
 # optional: vorgefertigte JDK-Typen (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.8"
+serde-java-ext = "0.0.9"
 ```
 
 Die Rust-Toolchain muss die Edition 2024 unterstützen. `JavaSerialize` und `JavaDeserialize` gehören zum standardmäßig aktiven Feature `derive`. Für manuelle Trait-Implementierungen kann man `default-features = false` setzen.
