@@ -25,7 +25,7 @@ public class LinkedListDemo implements Serializable {
 	return names;
   }
 
-  public void setNames(LinkedList<String> names) {
+  public void setNames(List<String> names) {
 	this.names = names;
   }
 
@@ -34,6 +34,16 @@ public class LinkedListDemo implements Serializable {
   }
 
   public void setScores(List<Float> scores) {
-	this.scores = scores == null ? null : new LinkedList<>(scores);
+	this.scores = scores;
+  }
+
+  private Object writeReplace() {
+    if (names != null) {
+      names = new LinkedList<>(names);
+    }
+    if (scores != null) {
+      scores = new LinkedList<>(scores);
+    }
+    return this;
   }
 }

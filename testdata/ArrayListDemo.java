@@ -24,7 +24,7 @@ public class ArrayListDemo implements Serializable {
 	return names;
   }
 
-  public void setNames(ArrayList<String> names) {
+  public void setNames(List<String> names) {
 	this.names = names;
   }
 
@@ -32,8 +32,18 @@ public class ArrayListDemo implements Serializable {
 	return scores;
   }
 
-  public void setScores(ArrayList<Integer> scores) {
+  public void setScores(List<Integer> scores) {
 	this.scores = scores;
+  }
+
+  private Object writeReplace() {
+    if (names != null) {
+      names = new ArrayList<>(names);
+    }
+    if (scores != null) {
+      scores = new ArrayList<>(scores);
+    }
+    return this;
   }
 
 }

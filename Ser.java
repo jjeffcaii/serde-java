@@ -4,6 +4,8 @@
 //DEPS info.picocli:picocli:4.7.6
 
 import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONReader;
+import com.alibaba.fastjson2.JSONWriter;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -84,8 +86,8 @@ public class Ser implements Callable<Integer> {
                 ? Files.readString(Path.of(jsonInput.substring(1)))
                 : jsonInput;
 
-        // 3. Deserialize JSON into the target class instance
-        Object instance = JSON.parseObject(rawJson, rootTargetClass);
+        // 3. Bind fields directly because protocol classes may lack setters.
+        Object instance = JSON.parseObject(rawJson, rootTargetClass, JSONReader.Feature.FieldBased);
 
         // 4. Serialize Java object and encode as Hex
         String hexOutput = serializeToHex((Serializable) instance);

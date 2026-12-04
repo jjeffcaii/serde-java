@@ -522,7 +522,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Debug, Serialize, JavaSerialize)]
+    #[derive(Debug, Clone, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
     #[java(class="com.example.LinkedListDemo",serial_version_uid=-2897624825673425478)]
     struct LinkedListDemo {
         id: i32,
@@ -536,16 +536,16 @@ mod tests {
     fn test_linked_list_in_fields() -> anyhow::Result<()> {
         init();
 
-        let v = LinkedListDemo {
+        let origin = LinkedListDemo {
             id: -1,
             names: vec!["foo".into(), "bar".into(), "qux".into()],
             scores: vec![1.1, 2.2, 3.3],
         };
 
-        info!("{:?}", v);
+        info!("{:?}", origin);
 
         let expect = {
-            let json = serde_json::to_string(&v)?;
+            let json = serde_json::to_string(&origin)?;
             testkit::serialize(
                 LinkedListDemo::class().name(),
                 &["testdata/LinkedListDemo.java"],
@@ -553,14 +553,11 @@ mod tests {
             )?
         };
 
-        let raw = v.to_bytes()?;
-
+        let raw = origin.to_bytes()?;
         assert_eq!(expect, raw);
 
-        assert_eq!(
-            "aced00057372001a636f6d2e6578616d706c652e4c696e6b65644c69737444656d6fd7c99192c561ddba02000349000269644c00056e616d65737400104c6a6176612f7574696c2f4c6973743b4c000673636f72657371007e00017870ffffffff737200146a6176612e7574696c2e4c696e6b65644c6973740c29535d4a6088220300007870770400000003740003666f6f740003626172740003717578787371007e00037704000000037372000f6a6176612e6c616e672e466c6f6174daedc9a2db3cf0ec02000146000576616c7565787200106a6176612e6c616e672e4e756d62657286ac951d0b94e08b02000078703f8ccccd7371007e0009400ccccd7371007e00094053333378",
-            hex::encode(&raw)
-        );
+        let de = LinkedListDemo::from_bytes(&raw)?;
+        assert_eq!(origin, de);
 
         Ok(())
     }
