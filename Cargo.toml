@@ -3,7 +3,7 @@ members = ["derive", "ext"]
 
 [package]
 name = "serde-java"
-version = "0.0.11"
+version = "0.0.12"
 edition = "2024"
 license = "Apache-2.0"
 readme = "README.md"
@@ -33,7 +33,7 @@ string_cache = "0.11"
 bitflags = "2.13"
 smallvec = { version = "1.15", features = ["write"] }
 sha1 = "0.11"
-serde-java-derive = { version = "0.0.11", path = "derive", optional = true }
+serde-java-derive = { version = "0.0.12", path = "derive", optional = true }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

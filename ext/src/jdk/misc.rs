@@ -12,42 +12,33 @@ pub(crate) fn write_boxed<T: 'static + JavaWriteable>(
     w: &mut ObjectWriter<&mut dyn io::Write>,
     t: &T,
 ) -> io::Result<()> {
-    if let Some(i) = (t as &dyn Any).downcast_ref::<bool>() {
-        return Boolean::from(i).write_to(w);
+    let value = t as &dyn Any;
+    macro_rules! write_wrapper {
+        ($ty:ty, $wrapper:ty $(, $signed:ty)?) => {
+            if let Some(value) = value.downcast_ref::<$ty>() {
+                return <$wrapper>::from(&(*value $(as $signed)?)).write_to(w);
+            }
+            if let Some(value) = value.downcast_ref::<Option<$ty>>() {
+                return match value {
+                    Some(value) => write_boxed(w, value),
+                    None => ().write_to(w),
+                };
+            }
+        };
     }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<char>() {
-        return Character::from(i).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<i8>() {
-        return Byte::from(i).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<i16>() {
-        return Short::from(i).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<i32>() {
-        return Integer::from(i).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<i64>() {
-        return Long::from(i).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<u8>() {
-        return Byte::from(&(*i as i8)).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<u16>() {
-        return Short::from(&(*i as i16)).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<u32>() {
-        return Integer::from(&(*i as i32)).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<u64>() {
-        return Long::from(&(*i as i64)).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<f32>() {
-        return Float::from(i).write_to(w);
-    }
-    if let Some(i) = (t as &dyn Any).downcast_ref::<f64>() {
-        return Double::from(i).write_to(w);
-    }
+
+    write_wrapper!(bool, Boolean);
+    write_wrapper!(char, Character);
+    write_wrapper!(i8, Byte);
+    write_wrapper!(i16, Short);
+    write_wrapper!(i32, Integer);
+    write_wrapper!(i64, Long);
+    write_wrapper!(u8, Byte, i8);
+    write_wrapper!(u16, Short, i16);
+    write_wrapper!(u32, Integer, i32);
+    write_wrapper!(u64, Long, i64);
+    write_wrapper!(f32, Float);
+    write_wrapper!(f64, Double);
 
     t.write_to(w)
 }
@@ -68,6 +59,14 @@ where
                 let wrapped = Reader::<$wrapper>::read(r)?;
                 let inner: $inner = wrapped.into();
                 *slot = Some(inner as $ty);
+                return Ok(value.unwrap());
+            }
+            if let Some(slot) = slot.downcast_mut::<Option<Option<$ty>>>() {
+                *slot = Some(if r.read_null()? {
+                    None
+                } else {
+                    Some(read_boxed::<$ty, R>(r)?)
+                });
                 return Ok(value.unwrap());
             }
         };

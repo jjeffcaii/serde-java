@@ -150,6 +150,19 @@ where
     }
 }
 
+/// Reads Java null as `None` and delegates present values to `T`.
+impl<T: JavaReadable> JavaReadable for Option<T> {
+    type Item = Option<T::Item>;
+
+    fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Item> {
+        if r.read_null()? {
+            Ok(None)
+        } else {
+            T::read_from(r).map(Some)
+        }
+    }
+}
+
 impl JavaReadable for () {
     type Item = Self;
 

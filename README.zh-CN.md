@@ -19,15 +19,15 @@ Rust 程序可以写出供 `java.io.ObjectInputStream` 读取的流，也可以�
 
 | Crate | 工作区版本 |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.12 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.12 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.11"
+serde-java = "0.0.12"
 
 # 可选：内置 JDK 类型 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.11"
+serde-java-ext = "0.0.12"
 ```
 
 需要支持 Rust 2024 edition 的工具链。

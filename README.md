@@ -22,15 +22,15 @@ default field serialization, or implement the traits directly for classes with c
 
 | Crate | Workspace version |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.12 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.12 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.11"
+serde-java = "0.0.12"
 
 # optional: pre-built JDK types (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.11"
+serde-java-ext = "0.0.12"
 ```
 
 Requires a Rust toolchain supporting edition 2024.

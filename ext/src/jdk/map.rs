@@ -370,7 +370,7 @@ fn table_size_for(capacity: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jdk::List;
+    use crate::jdk::{Boolean, List};
     use crate::testkit::serialize as jser;
     use serde::Serialize;
     use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
@@ -531,6 +531,23 @@ mod tests {
             assert_eq!([2, 4, 6], it.as_ref());
             true
         }));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_map_with_null_value() -> anyhow::Result<()> {
+        init();
+
+        let b = jser("java.util.HashMap", &[], r#"{"foo":true,"bar":null}"#)?;
+
+        let de = HashMapOwned::<String, Option<Boolean>>::from_bytes(&b)?;
+        assert_eq!(de.get("foo"), Some(&Some(Boolean(true))));
+        assert_eq!(de.get("bar"), Some(&None));
+
+        let de = HashMapOwned::<String, Option<bool>>::from_bytes(&b)?;
+        assert_eq!(de.get("foo"), Some(&Some(true)));
+        assert_eq!(de.get("bar"), Some(&None));
 
         Ok(())
     }

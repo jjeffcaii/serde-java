@@ -156,6 +156,16 @@ impl JavaWriteable for () {
     }
 }
 
+/// Writes `None` as Java null and delegates present values to `T`.
+impl<T: JavaWriteable> JavaWriteable for Option<T> {
+    fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
+        match self {
+            Some(value) => value.write_to(w),
+            None => ().write_to(w),
+        }
+    }
+}
+
 impl JavaWriteable for String {
     #[inline]
     fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {

@@ -488,6 +488,8 @@ impl JavaDeserializable for EmptyList {
 /// `java.util.Collections$EmptyList`. The empty-list class becomes an empty
 /// vector. Unsupported classes return [`std::io::ErrorKind::InvalidData`].
 /// Writing always uses `java.util.ArrayList`, including for empty lists.
+/// Use `List<Option<T>>` for nullable elements. Each `None` corresponds to
+/// a Java `null` element at the same position.
 ///
 /// Use `List<T>` directly as a value, or use it as a field adapter for
 /// `Vec<T>` and `Option<Vec<T>>`. Declare the Java field as
@@ -802,6 +804,23 @@ mod tests {
             assert_eq!(next, ArrayListDemo::from_bytes(&expect)?);
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_lists_with_optional_elements() -> anyhow::Result<()> {
+        let strings = vec![Some("foo".to_owned()), None, Some("bar".to_owned())];
+        let numbers = vec![Some(42_i32), None, Some(-7)];
+        let array_bytes = testkit::serialize("java.util.ArrayList", &[], r#"["foo",null,"bar"]"#)?;
+        let linked_bytes = testkit::serialize("java.util.LinkedList", &[], "[42,null,-7]")?;
+
+        assert_eq!(array_bytes, List::from(strings.clone()).to_bytes()?);
+        assert_eq!(strings, ArrayListOwned::from_bytes(&array_bytes)?.0);
+        assert_eq!(strings, List::from_bytes(&array_bytes)?.0);
+
+        assert_eq!(linked_bytes, LinkedList::from(&numbers).to_bytes()?);
+        assert_eq!(numbers, LinkedListOwned::from_bytes(&linked_bytes)?.0);
+        assert_eq!(numbers, List::from_bytes(&linked_bytes)?.0);
         Ok(())
     }
 
