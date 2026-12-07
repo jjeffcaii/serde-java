@@ -1,8 +1,9 @@
 use super::misc::{read_boxed, write_boxed};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Adapter, Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Class, ClassFlags, CustomReader, CustomWriter, Field, JavaDeserializable,
+    JavaFieldsDeserializable, JavaObject, JavaReadable, JavaSerializable, JavaWriteable,
+    ObjectReader, ObjectWriter, Reader,
 };
 use std::ops::Deref;
 use std::{fmt, io};
@@ -198,9 +199,9 @@ where
     }
 }
 
-impl<'a, T> Adapter for LinkedList<'a, T>
+impl<'a, T> CustomWriter for LinkedList<'a, T>
 where
-    T: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = T>,
+    T: 'static + JavaWriteable,
 {
     type Target = Vec<T>;
 
@@ -210,6 +211,13 @@ where
     ) -> io::Result<()> {
         LinkedList::from(input).write_to(w)
     }
+}
+
+impl<'a, T> CustomReader for LinkedList<'a, T>
+where
+    T: Clone + 'static + JavaReadable<Item = T>,
+{
+    type Target = Vec<T>;
 
     fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         LinkedListOwned::<T>::read_from(r).map(|it| it.into())
@@ -421,9 +429,9 @@ where
     }
 }
 
-impl<'a, T> Adapter for ArrayList<'a, T>
+impl<'a, T> CustomWriter for ArrayList<'a, T>
 where
-    T: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = T>,
+    T: 'static + JavaWriteable,
 {
     type Target = Vec<T>;
 
@@ -433,6 +441,13 @@ where
     ) -> io::Result<()> {
         ArrayList::from(input).write_to(w)
     }
+}
+
+impl<'a, T> CustomReader for ArrayList<'a, T>
+where
+    T: Clone + 'static + JavaReadable<Item = T>,
+{
+    type Target = Vec<T>;
 
     fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         ArrayListOwned::<T>::read_from(r).map(|it| it.into())
@@ -463,6 +478,151 @@ impl JavaDeserializable for EmptyList {
         R: io::Read,
     {
         Ok(EmptyList)
+    }
+}
+
+/// An owned Java list backed by a Rust `Vec<T>`.
+///
+/// Reading uses the concrete class in the stream. It accepts
+/// `java.util.ArrayList`, `java.util.LinkedList`, and
+/// `java.util.Collections$EmptyList`. The empty-list class becomes an empty
+/// vector. Unsupported classes return [`std::io::ErrorKind::InvalidData`].
+/// Writing always uses `java.util.ArrayList`, including for empty lists.
+///
+/// Use `List<T>` directly as a value, or use it as a field adapter for
+/// `Vec<T>` and `Option<Vec<T>>`. Declare the Java field as
+/// `Ljava/util/List;` and select the adapter with `with` for both directions,
+/// `ser_with` for writing, or `de_with` for reading. To accept Java `null`
+/// in a derived field, use `Option<Vec<T>>`.
+///
+/// # Examples
+///
+/// ```
+/// use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
+///
+/// #[derive(Clone, JavaSerialize, JavaDeserialize)]
+/// #[java(class = "example.Names", serial_version_uid = 1)]
+/// struct Names {
+///     #[java(signature = "Ljava/util/List;", with = "serde_java_ext::java::util::List")]
+///     values: Option<Vec<String>>,
+/// }
+///
+/// let names = Names { values: Some(vec!["Ada".to_owned()]) };
+/// let bytes = names.to_bytes()?;
+/// assert_eq!(Names::from_bytes(&bytes)?.values, names.values);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+#[derive(Default, Clone, Eq, PartialEq, Hash)]
+pub struct List<T>(pub Vec<T>);
+
+impl<T> fmt::Debug for List<T>
+where
+    T: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("java.util.List")?;
+        f.debug_list().entries(self.0.iter()).finish()
+    }
+}
+
+impl<T> fmt::Display for List<T>
+where
+    T: fmt::Display,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[")?;
+        for (i, next) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            fmt::Display::fmt(next, f)?;
+        }
+        f.write_str("]")
+    }
+}
+
+impl<T> Deref for List<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> From<Vec<T>> for List<T> {
+    fn from(value: Vec<T>) -> Self {
+        Self(value)
+    }
+}
+
+impl<T> From<List<T>> for Vec<T> {
+    fn from(value: List<T>) -> Self {
+        value.0
+    }
+}
+
+impl<T> JavaObject for List<T> {
+    fn class() -> Class {
+        Clone::clone(&CLASS_OF_ARRAY_LIST)
+    }
+}
+
+impl<T> JavaWriteable for List<T>
+where
+    T: 'static + JavaWriteable,
+{
+    fn write_to(&self, w: &mut ObjectWriter<&mut dyn io::Write>) -> io::Result<()> {
+        ArrayList::from(&self.0).write_to(w)
+    }
+}
+
+impl<T> JavaReadable for List<T>
+where
+    T: 'static + Clone + JavaReadable<Item = T>,
+{
+    type Item = List<T>;
+
+    fn read_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Item> {
+        if let Some(class) = r.peek_class()? {
+            if class == *CLASS_OF_ARRAY_LIST {
+                return Ok(Self(ArrayListOwned::<T>::read_from(r)?.into()));
+            }
+            if class == *CLASS_OF_LINKED_LIST {
+                return Ok(Self(LinkedListOwned::<T>::read_from(r)?.into()));
+            }
+            if class == *CLASS_OF_EMPTY_LIST {
+                let _ = EmptyList::read_from(r)?;
+                return Ok(Self(vec![]));
+            }
+            warn!("class '{}' is unsupported yet!", class.name());
+        }
+
+        Err(io::ErrorKind::InvalidData.into())
+    }
+}
+
+impl<T> CustomWriter for List<T>
+where
+    T: 'static + JavaWriteable,
+{
+    type Target = Vec<T>;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
+    ) -> io::Result<()> {
+        ArrayList::from(input).write_to(w)
+    }
+}
+
+impl<T> CustomReader for List<T>
+where
+    T: Clone + 'static + JavaReadable<Item = T>,
+{
+    type Target = Vec<T>;
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        List::<T>::read_from(r).map(|it| it.into())
     }
 }
 
@@ -677,6 +837,70 @@ mod tests {
                 hex::encode(&raw),
             );
         }
+
+        Ok(())
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, JavaSerialize, JavaDeserialize)]
+    #[java(class="com.example.LinkedListDemo",serial_version_uid=-2897624825673425478)]
+    struct LinkedListDemo2 {
+        id: i32,
+        #[java(signature = "Ljava/util/List;", with = "crate::java::util::List")]
+        names: Option<Vec<String>>,
+        #[java(
+            signature = "Ljava/util/List;",
+            ser_with = "crate::java::util::ArrayList",
+            de_with = "crate::java::util::LinkedList"
+        )]
+        scores: Option<Vec<f32>>,
+    }
+
+    #[test]
+    fn test_auto_list_de() -> anyhow::Result<()> {
+        init();
+
+        let origin = LinkedListDemo2 {
+            id: -1,
+            names: Some(vec!["foo".into(), "bar".into(), "qux".into()]),
+            scores: Some(vec![1.1, 2.2, 3.3]),
+        };
+
+        info!("{:?}", origin);
+
+        let ser_in_java = {
+            let json = serde_json::to_string(&origin)?;
+            testkit::serialize(
+                LinkedListDemo2::class().name(),
+                &["testdata/LinkedListDemo.java"],
+                &json,
+            )?
+        };
+
+        let ser_in_rust = origin.to_bytes()?;
+        assert_ne!(ser_in_java, ser_in_rust);
+
+        let de = LinkedListDemo2::from_bytes(&ser_in_java)?;
+        assert_eq!(origin, de);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_auto_list_de_null() -> anyhow::Result<()> {
+        init();
+
+        let ser_in_java = {
+            testkit::serialize(
+                LinkedListDemo2::class().name(),
+                &["testdata/LinkedListDemo.java"],
+                r#"{"id":123,"names":null,"values":null}"#,
+            )?
+        };
+
+        let de = LinkedListDemo2::from_bytes(&ser_in_java)?;
+        assert_eq!(123, de.id);
+        assert!(de.names.is_none());
+        assert!(de.scores.is_none());
 
         Ok(())
     }

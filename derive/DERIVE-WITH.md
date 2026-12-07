@@ -1,9 +1,9 @@
 # Derive with a custom adapter
 
-The `with` attribute names a type that implements `serde_java::Adapter`. The required
-`signature` gives the declared Java field descriptor. `JavaSerialize` calls
-`Adapter::serialize_with` with a borrowed field, and `JavaDeserialize` reads it with
-`Adapter::deserialize_from`.
+The `with` attribute selects the default adapter type. Set `ser_with` to override it
+for serialization and `de_with` to override it for deserialization. The required
+`signature` gives the declared Java field descriptor. `JavaSerialize` uses
+`CustomWriter::serialize_with`, and `JavaDeserialize` uses `CustomReader::deserialize_from`.
 
 For an `Option<T>` field, the adapter targets `T`. The derives handle Java null
 directly and call the adapter for values that are present.

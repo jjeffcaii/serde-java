@@ -22,15 +22,15 @@ default field serialization, or implement the traits directly for classes with c
 
 | Crate | Workspace version |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # optional: pre-built JDK types (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 Requires a Rust toolchain supporting edition 2024.
@@ -202,9 +202,12 @@ Both derives require `#[java(class = "...", serial_version_uid = ...)]`. Field a
 - `#[java(rename = "...")]` — changes the Java-side field name (and therefore its sort position)
 - `#[java(skip)]` — omit the field from the descriptor and stream. On read, initialize it with `Default`.
 - `#[java(signature = "...")]` — sets the declared Java descriptor for an object or array field.
-- `#[java(with = "path::to::Adapter")]` — selects a type implementing `serde_java::Adapter` for both derives.
-  Pair it with an explicit `signature`. Adapted fields sort with the object and array fields.
-  See [Using adapters as fields](#using-adapters-as-fields).
+- `#[java(with = "path::to::Adapter")]` — selects the default adapter for both directions.
+- `#[java(ser_with = "path::to::Writer")]` — selects a `CustomWriter` for `JavaSerialize`, overriding `with` for writing.
+- `#[java(de_with = "path::to::Reader")]` — selects a `CustomReader` for `JavaDeserialize`, overriding `with` for reading.
+
+Each adapter attribute requires an explicit `signature`. Adapted fields sort with the object and array fields.
+See [Using adapters as fields](#using-adapters-as-fields).
 
 Both derives accept structs with named fields. `JavaSerialize` also accepts lifetime parameters for borrowed
 strings and supported array slices. `JavaDeserialize` requires owned fields and a struct without generic parameters.
@@ -407,13 +410,14 @@ concrete `java.util.ArrayList` descriptor. The adapter writes a borrowed wrapper
 `ArrayListOwned` to return a `Vec<String>`. Use the `LinkedList` adapter when the concrete value is a
 `java.util.LinkedList`.
 
-For a custom adapter, implement `serde_java::Adapter` on the type named by `with`. Set `Adapter::Target` to the
+For a custom adapter, implement `serde_java::CustomWriter` on the type selected by `ser_with` or `with`,
+and `serde_java::CustomReader` on the type selected by `de_with` or `with`. Set each trait’s `Target` to the
 Rust field type, or to `T` for an `Option<T>` field. `JavaSerialize` calls `serialize_with` with a borrowed
 value, and `JavaDeserialize` calls `deserialize_from` to return the value. Both methods operate on the
 current stream. For optional fields, the derives handle Java `null` directly and call the adapter only for
 present values.
 
-The `HashMap` adapter supports writing only. See the [adapter trait](src/adapter.rs) for the method signatures.
+The `HashMap` adapter supports both directions. See the [adapter traits](src/custom.rs) for the method signatures.
 
 ### Throwable
 

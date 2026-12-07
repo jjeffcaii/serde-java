@@ -19,15 +19,15 @@ Rust 程序可以写出供 `java.io.ObjectInputStream` 读取的流，也可以�
 
 | Crate | 工作区版本 |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # 可选：内置 JDK 类型 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 需要支持 Rust 2024 edition 的工具链。
@@ -176,7 +176,7 @@ let demo = Demo::read_from(&mut reader)?;
 - `#[java(rename = "...")]` 更改 Java 端的字段名，也会影响其排序位置。
 - `#[java(skip)]` 从描述符和流中省略该字段。读取时使用 `Default` 初始化。
 - `#[java(signature = "...")]` 指定对象或数组字段的 Java 类型描述符。
-- `#[java(with = "path::to::Adapter")]` 为两个派生宏指定实现了 `serde_java::Adapter` 的类型。需要同时指定 `signature`。使用适配器的字段与对象和数组字段一起排序。参见[在字段中使用适配器](#在字段中使用适配器)。
+- `#[java(with = "path::to::Adapter")]` 指定默认适配器类型，写入使用 `CustomWriter`，读取使用 `CustomReader`。需要同时指定 `signature`。使用适配器的字段与对象和数组字段一起排序。参见[在字段中使用适配器](#在字段中使用适配器)。
 
 两个派生宏都接受带命名字段的结构体。对于借用的字符串和受支持的数组切片，`JavaSerialize` 也接受生命周期参数。`JavaDeserialize` 要求字段拥有所有权，且结构体没有泛型参数。内置的字段类型见[类型映射](#类型映射)。
 
@@ -358,9 +358,9 @@ fn main() -> std::io::Result<()> {
 
 `signature` 对应 Java 字段声明的类型 `List<String>`。流中的非空值带有具体的 `java.util.ArrayList` 描述符。适配器写入借用版封装，并通过 `ArrayListOwned` 读取并返回 `Vec<String>`。实际值为 `java.util.LinkedList` 时，使用 `LinkedList` 适配器。
 
-要自定义适配器，请为 `with` 指定的类型实现 `serde_java::Adapter`。将 `Adapter::Target` 设为 Rust 字段类型。如果字段类型为 `Option<T>`，则设为 `T`。`JavaSerialize` 将借用的值传给 `serialize_with`，`JavaDeserialize` 调用 `deserialize_from` 取得值。两个方法都直接操作当前流。对于可为空的字段，派生宏会处理 Java `null`，只对非空值调用适配器。
+要自定义适配器，请为 `with` 指定的类型实现写入所需的 `serde_java::CustomWriter` 和读取所需的 `serde_java::CustomReader`。将各 trait 的 `Target` 设为 Rust 字段类型。如果字段类型为 `Option<T>`，则设为 `T`。`JavaSerialize` 将借用的值传给 `serialize_with`，`JavaDeserialize` 调用 `deserialize_from` 取得值。两个方法都直接操作当前流。对于可为空的字段，派生宏会处理 Java `null`，只对非空值调用适配器。
 
-`HashMap` 适配器仅支持写入。方法签名见 [Adapter trait](src/adapter.rs)。
+方法签名见[适配器 trait](src/custom.rs)。
 
 ### Throwable
 

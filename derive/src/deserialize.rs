@@ -74,9 +74,9 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 "JavaDeserialize requires owned field types",
             ));
         }
-        let (is_primitive, read) = if let Some(path) = a.with {
+        let (is_primitive, read) = if let Some(path) = a.de_with.or(a.with) {
             let read = quote!({
-                use ::serde_java::Adapter as _;
+                use ::serde_java::CustomReader as _;
                 #path::deserialize_from(r)?
             });
             let read = if ty::peel_option(&f.ty).is_some() {

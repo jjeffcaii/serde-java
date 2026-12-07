@@ -1,8 +1,9 @@
 use super::misc::{read_boxed, write_boxed};
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Adapter, Class, ClassFlags, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Class, ClassFlags, CustomReader, CustomWriter, Field, JavaDeserializable,
+    JavaFieldsDeserializable, JavaObject, JavaReadable, JavaSerializable, JavaWriteable,
+    ObjectReader, ObjectWriter, Reader,
 };
 use std::collections::HashMap as StdHashMap;
 use std::hash::Hash;
@@ -324,10 +325,10 @@ where
     }
 }
 
-impl<'a, K, V> Adapter for HashMap<'a, K, V>
+impl<'a, K, V> CustomWriter for HashMap<'a, K, V>
 where
-    K: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = K> + Eq + Hash,
-    V: Clone + Send + Sync + 'static + JavaWriteable + JavaReadable<Item = V>,
+    K: 'static + JavaWriteable + Eq + Hash,
+    V: 'static + JavaWriteable,
 {
     type Target = StdHashMap<K, V>;
 
@@ -337,6 +338,14 @@ where
     ) -> io::Result<()> {
         HashMap::from(input).write_to(w)
     }
+}
+
+impl<'a, K, V> CustomReader for HashMap<'a, K, V>
+where
+    K: Clone + 'static + JavaReadable<Item = K> + Eq + Hash,
+    V: Clone + 'static + JavaReadable<Item = V>,
+{
+    type Target = StdHashMap<K, V>;
 
     fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         HashMapOwned::<K, V>::read_from(r).map(Into::into)
@@ -361,7 +370,8 @@ fn table_size_for(capacity: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::serialize as tkser;
+    use crate::jdk::List;
+    use crate::testkit::serialize as jser;
     use serde::Serialize;
     use serde_java::{JavaDeserialize, JavaReadableExt, JavaSerialize, JavaWriteableExt};
 
@@ -383,7 +393,7 @@ mod tests {
         {
             let empty = StdHashMap::<String, String>::new();
 
-            let expect = { tkser("java.util.HashMap", &[], "{}")? };
+            let expect = { jser("java.util.HashMap", &[], "{}")? };
             let actual = HashMap::from(&empty).to_bytes()?;
             assert_eq!(expect, actual);
             assert!(HashMapOwned::<String, String>::from_bytes(&expect)?.is_empty());
@@ -400,7 +410,7 @@ mod tests {
 
             let expect = {
                 let json = serde_json::to_string(&origin)?;
-                tkser("java.util.HashMap", &[], &json)?
+                jser("java.util.HashMap", &[], &json)?
             };
 
             let actual = m.to_bytes()?;
@@ -449,7 +459,7 @@ mod tests {
 
         let expect = {
             let json = serde_json::to_string(&input)?;
-            tkser(
+            jser(
                 HashMapDemo::class().name(),
                 &["testdata/HashMapDemo.java"],
                 &json,
@@ -490,6 +500,37 @@ mod tests {
 
         let decoded = HashMapOwned::<String, HashMapOwned<String, i32>>::from_bytes(&raw)?;
         assert_eq!(decoded["foo"]["bar"], 111);
+
+        Ok(())
+    }
+
+    #[derive(Debug, Clone, JavaSerialize, JavaDeserialize)]
+    #[java(class="com.example.MapListDemo",serial_version_uid=-4767938080447603164)]
+    struct MapListDemo {
+        #[java(signature = "Ljava/util/Map;", with = "crate::java::util::HashMap")]
+        values: StdHashMap<String, List<i32>>,
+    }
+
+    #[test]
+    fn test_lists_in_map() -> anyhow::Result<()> {
+        init();
+        let raw = hex::decode(
+            "aced000573720017636f6d2e6578616d706c652e4d61704c69737444656d6fbdd4e193d3dcde240200014c000676616c75657374000f4c6a6176612f7574696c2f4d61703b7870737200116a6176612e7574696c2e486173684d61700507dac1c31660d103000246000a6c6f6164466163746f724900097468726573686f6c6478703f4000000000000c77080000001000000002740003626172737200146a6176612e7574696c2e4c696e6b65644c6973740c29535d4a6088220300007870770400000003737200116a6176612e6c616e672e496e746567657212e2a0a4f781873802000149000576616c7565787200106a6176612e6c616e672e4e756d62657286ac951d0b94e08b0200007870000000027371007e0008000000047371007e00080000000678740003666f6f737200136a6176612e7574696c2e41727261794c6973747881d21d99c7619d03000149000473697a657870000000037704000000037371007e0008000000017371007e0008000000037371007e0008000000057878",
+        )?;
+
+        let de = MapListDemo::from_bytes(&raw)?;
+        info!("de: {:?}", de);
+
+        assert_eq!(2, de.values.len());
+        assert!(de.values.get("foo").is_some_and(|it| {
+            assert_eq!([1, 3, 5], it.as_ref());
+            true
+        }));
+
+        assert!(de.values.get("bar").is_some_and(|it| {
+            assert_eq!([2, 4, 6], it.as_ref());
+            true
+        }));
 
         Ok(())
     }

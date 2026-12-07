@@ -19,15 +19,15 @@ serde-java реализует на Rust [протокол потоковой с�
 
 | Crate | Версия в рабочей области |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # необязательно: готовые типы JDK (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 Нужен набор инструментов Rust с поддержкой редакции 2024. Макросы `JavaSerialize` и `JavaDeserialize` доступны через возможность `derive`, включённую по умолчанию. Для ручной реализации трейтов можно задать `default-features = false`.
@@ -174,7 +174,7 @@ let demo = Demo::read_from(&mut reader)?;
 - `#[java(rename = "...")]` меняет имя поля в Java и его позицию при сортировке.
 - `#[java(skip)]` исключает поле из дескриптора и потока. При чтении используется `Default`.
 - `#[java(signature = "...")]` задаёт дескриптор объявленного типа объекта или массива.
-- `#[java(with = "path::to::Adapter")]` указывает реализацию `serde_java::Adapter` для обоих макросов. Укажите также `signature`. Поле сортируется вместе с объектами и массивами.
+- `#[java(with = "path::to::Adapter")]` указывает тип адаптера по умолчанию. Для записи используется `CustomWriter`, для чтения — `CustomReader`. Укажите также `signature`. Поле сортируется вместе с объектами и массивами.
 
 Оба макроса работают со структурами с именованными полями. `JavaSerialize` также допускает параметры времени жизни для заимствованных строк и поддерживаемых срезов. `JavaDeserialize` требует полей, владеющих данными, и структуры без обобщённых параметров. См. [Соответствие типов](#соответствие-типов).
 
@@ -352,9 +352,9 @@ fn main() -> std::io::Result<()> {
 
 `signature` соответствует объявлению Java `List<String>`. Ненулевые значения записываются с конкретным дескриптором `java.util.ArrayList`. Адаптер записывает заимствованную оболочку и читает через `ArrayListOwned`, возвращая `Vec<String>`. Если фактический тип — `java.util.LinkedList`, используйте адаптер `LinkedList`.
 
-Для собственного адаптера реализуйте `serde_java::Adapter` на типе, указанном в `with`. Задайте `Adapter::Target` как тип поля Rust или как `T` для поля `Option<T>`. `JavaSerialize` передаёт заимствованное значение в `serialize_with`, а `JavaDeserialize` получает значение из `deserialize_from`. Оба метода работают с текущим потоком. Для необязательных полей макросы обрабатывают Java `null` и вызывают адаптер только при наличии значения.
+Для типа, указанного в `with`, реализуйте `serde_java::CustomWriter` для записи и `serde_java::CustomReader` для чтения. Задайте `Target` каждого трейта как тип поля Rust или как `T` для поля `Option<T>`. `JavaSerialize` передаёт заимствованное значение в `serialize_with`, а `JavaDeserialize` получает значение из `deserialize_from`. Оба метода работают с текущим потоком. Для необязательных полей макросы обрабатывают Java `null` и вызывают адаптер только при наличии значения.
 
-Адаптер `HashMap` поддерживает запись. Сигнатуры методов приведены в [трейте Adapter](src/adapter.rs).
+Сигнатуры методов приведены в [трейтах адаптеров](src/custom.rs).
 
 ### Throwable
 

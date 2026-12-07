@@ -8,7 +8,7 @@
 #[macro_use]
 extern crate log;
 
-mod adapter;
+mod custom;
 mod error;
 mod proto;
 mod suid;
@@ -16,7 +16,7 @@ mod suid;
 pub(crate) mod testkit;
 pub(crate) mod util;
 
-pub use adapter::Adapter;
+pub use custom::{CustomReader, CustomWriter};
 pub use error::Error;
 pub use proto::*;
 

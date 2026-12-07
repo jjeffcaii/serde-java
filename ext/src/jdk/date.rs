@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Adapter, Class, ClassFlags, JavaDeserializable, JavaFieldsDeserializable, JavaObject,
-    JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Class, ClassFlags, CustomReader, CustomWriter, JavaDeserializable, JavaFieldsDeserializable,
+    JavaObject, JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::io;
 use std::time::{self, SystemTime, SystemTimeError};
@@ -101,7 +101,7 @@ impl JavaDeserializable for Date {
     }
 }
 
-impl Adapter for Date {
+impl CustomWriter for Date {
     type Target = u64;
 
     fn serialize_with(
@@ -110,6 +110,10 @@ impl Adapter for Date {
     ) -> io::Result<()> {
         Self::from(input).write_to(w)
     }
+}
+
+impl CustomReader for Date {
+    type Target = u64;
 
     fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         Date::read_from(r).map(|it| it.0)
@@ -139,7 +143,7 @@ mod tests {
 
         let actual = origin.to_bytes()?;
 
-        let expect = testkit::serialize(Date::class().name(), &[], &unix_millis.to_string())?;
+        let expect = testkit::serialize(Date::class().name(), &[], unix_millis.to_string())?;
 
         assert_eq!(expect, actual);
 

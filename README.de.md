@@ -19,15 +19,15 @@ Rust-Programme können Datenströme für `java.io.ObjectInputStream` schreiben u
 
 | Crate | Workspace-Version |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # optional: vorgefertigte JDK-Typen (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 Die Rust-Toolchain muss die Edition 2024 unterstützen. `JavaSerialize` und `JavaDeserialize` gehören zum standardmäßig aktiven Feature `derive`. Für manuelle Trait-Implementierungen kann man `default-features = false` setzen.
@@ -174,7 +174,7 @@ Beide Makros benötigen `#[java(class = "...", serial_version_uid = ...)]`. Feld
 - `#[java(rename = "...")]` ändert den Namen des Feldes in Java und seine Sortierposition.
 - `#[java(skip)]` lässt das Feld im Deskriptor und Datenstrom aus. Beim Lesen initialisiert `Default` das Feld.
 - `#[java(signature = "...")]` gibt den Deskriptor des deklarierten Objekt- oder Arraytyps an.
-- `#[java(with = "path::to::Adapter")]` gibt eine Implementierung von `serde_java::Adapter` für beide Makros an. Gib zusätzlich `signature` an. Solche Felder werden mit Objekt- und Arrayfeldern sortiert.
+- `#[java(with = "path::to::Adapter")]` gibt den Standardadaptertyp an. Verwende `CustomWriter` zum Schreiben und `CustomReader` zum Lesen. Gib zusätzlich `signature` an. Solche Felder werden mit Objekt- und Arrayfeldern sortiert.
 
 Beide Makros unterstützen Strukturen mit benannten Feldern. `JavaSerialize` erlaubt auch Lebenszeitparameter für geliehene Zeichenketten und unterstützte Array-Slices. Für `JavaDeserialize` muss die Struktur ihre Feldwerte besitzen und darf keine generischen Parameter haben. Siehe [Typzuordnung](#typzuordnung).
 
@@ -352,9 +352,9 @@ fn main() -> std::io::Result<()> {
 
 `signature` entspricht der Java-Felddeklaration `List<String>`. Werte, die nicht null sind, tragen im Datenstrom den konkreten Deskriptor `java.util.ArrayList`. Der Adapter schreibt einen geliehenen Wrapper und liest über `ArrayListOwned` wieder einen `Vec<String>` ein. Ist der konkrete Typ `java.util.LinkedList`, verwende den Adapter `LinkedList`.
 
-Implementiere für einen eigenen Adapter `serde_java::Adapter` für den in `with` angegebenen Typ. Setze `Adapter::Target` auf den Rust-Feldtyp, bei `Option<T>` auf `T`. `JavaSerialize` übergibt einen geliehenen Wert an `serialize_with`, und `JavaDeserialize` erhält den Wert von `deserialize_from`. Beide Methoden arbeiten am aktuellen Datenstrom. Für optionale Felder verarbeiten die Makros Java-`null` und rufen den Adapter nur bei vorhandenen Werten auf.
+Implementiere für den in `with` angegebenen Typ `serde_java::CustomWriter` zum Schreiben und `serde_java::CustomReader` zum Lesen. Setze den jeweiligen `Target` auf den Rust-Feldtyp, bei `Option<T>` auf `T`. `JavaSerialize` übergibt einen geliehenen Wert an `serialize_with`, und `JavaDeserialize` erhält den Wert von `deserialize_from`. Beide Methoden arbeiten am aktuellen Datenstrom. Für optionale Felder verarbeiten die Makros Java-`null` und rufen den Adapter nur bei vorhandenen Werten auf.
 
-Der Adapter `HashMap` unterstützt das Schreiben. Die Methodensignaturen stehen im [Trait Adapter](src/adapter.rs).
+Die Methodensignaturen stehen in den [Adapter-Traits](src/custom.rs).
 
 ### Throwable
 

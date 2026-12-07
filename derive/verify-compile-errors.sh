@@ -179,6 +179,20 @@ check "deserialize duplicate" \
 struct A { a: i32, #[java(rename = "a")] b: String }
 '
 
+check "ser_with without signature" \
+    '`ser_with` requires an explicit `#[java(signature = "...")]`' '
+#[derive(JavaSerialize)]
+#[java(class = "A", serial_version_uid = 1)]
+struct A { #[java(ser_with = "Writer")] value: Vec<String> }
+'
+
+check "de_with without signature" \
+    '`de_with` requires an explicit `#[java(signature = "...")]`' '
+#[derive(JavaDeserialize)]
+#[java(class = "A", serial_version_uid = 1)]
+struct A { #[java(de_with = "Reader")] value: Vec<String> }
+'
+
 if [ "$FAILED" -ne 0 ]; then
     echo
     echo "some compile-error cases did not behave as expected"

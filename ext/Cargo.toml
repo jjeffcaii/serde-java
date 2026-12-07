@@ -1,6 +1,6 @@
 [package]
 name = "serde-java-ext"
-version = "0.0.10"
+version = "0.0.11"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["Jeffsky Tsai <jjeffcaii@outlook.com>"]
@@ -13,11 +13,11 @@ include = [
 ]
 
 [dependencies]
-serde-java = { version = "0.0.10", path = ".." }
+serde-java = { version = "0.0.11", path = ".." }
 serde = { version = "1", features = ["derive"] }
+log = "0.4"
 
 [dev-dependencies]
-log = "0.4"
 pretty_env_logger = "0.6"
 hex = "0.4"
 anyhow = "1"

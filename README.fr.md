@@ -19,15 +19,15 @@ Un programme Rust peut écrire des flux lisibles par `java.io.ObjectInputStream`
 
 | Crate | Version dans le workspace |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # facultatif : types JDK prédéfinis (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 La chaîne d’outils doit prendre en charge l’édition 2024 de Rust. `JavaSerialize` et `JavaDeserialize` sont disponibles via la fonctionnalité `derive`, activée par défaut. Pour implémenter les traits à la main, vous pouvez spécifier `default-features = false`.
@@ -174,7 +174,7 @@ Les deux macros exigent `#[java(class = "...", serial_version_uid = ...)]`. Les 
 - `#[java(rename = "...")]` modifie le nom du champ en Java et sa position dans le tri.
 - `#[java(skip)]` omet le champ du descripteur et du flux. À la lecture, il reçoit la valeur produite par `Default`.
 - `#[java(signature = "...")]` indique le descripteur Java déclaré pour un champ objet ou tableau.
-- `#[java(with = "path::to::Adapter")]` désigne une implémentation de `serde_java::Adapter` pour les deux macros. Indiquez aussi `signature`. Les champs adaptés sont triés avec les objets et tableaux.
+- `#[java(with = "path::to::Adapter")]` désigne le type d’adaptateur par défaut. Utilisez `CustomWriter` pour l’écriture et `CustomReader` pour la lecture. Indiquez aussi `signature`. Les champs adaptés sont triés avec les objets et tableaux.
 
 Les deux macros acceptent les structures à champs nommés. `JavaSerialize` accepte aussi les paramètres de durée de vie pour les chaînes et tranches empruntées prises en charge. Avec `JavaDeserialize`, la structure doit posséder ses champs et ne peut pas avoir de paramètres génériques. Voir [Correspondance des types](#correspondance-des-types).
 
@@ -352,9 +352,9 @@ fn main() -> std::io::Result<()> {
 
 `signature` correspond à la déclaration Java `List<String>`. Les valeurs non nulles portent le descripteur concret de `java.util.ArrayList`. L’adaptateur écrit la variante empruntée et lit avec `ArrayListOwned` pour renvoyer un `Vec<String>`. Si la valeur concrète est une `java.util.LinkedList`, utilisez l’adaptateur `LinkedList`.
 
-Pour un adaptateur personnalisé, implémentez `serde_java::Adapter` sur le type indiqué par `with`. Donnez à `Adapter::Target` le type du champ Rust, ou `T` pour un champ `Option<T>`. `JavaSerialize` transmet la valeur empruntée à `serialize_with`, tandis que `JavaDeserialize` reçoit la valeur de `deserialize_from`. Les deux méthodes opèrent sur le flux courant. Pour les champs facultatifs, les macros traitent le `null` Java et appellent l’adaptateur si une valeur est présente.
+Pour un adaptateur personnalisé, implémentez `serde_java::CustomWriter` pour l’écriture et `serde_java::CustomReader` pour la lecture sur le type indiqué par `with`. Donnez au `Target` de chaque trait le type du champ Rust, ou `T` pour un champ `Option<T>`. `JavaSerialize` transmet la valeur empruntée à `serialize_with`, tandis que `JavaDeserialize` reçoit la valeur de `deserialize_from`. Les deux méthodes opèrent sur le flux courant. Pour les champs facultatifs, les macros traitent le `null` Java et appellent l’adaptateur si une valeur est présente.
 
-L’adaptateur `HashMap` prend en charge l’écriture. Consultez le [trait Adapter](src/adapter.rs) pour les signatures.
+Consultez les [traits d’adaptation](src/custom.rs) pour les signatures.
 
 ### Throwable
 

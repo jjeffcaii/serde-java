@@ -1,6 +1,5 @@
 //! Pre-built `JavaObject`/`JavaSerializable` implementations for common JDK types.
 
-#[cfg(test)]
 #[macro_use]
 extern crate log;
 

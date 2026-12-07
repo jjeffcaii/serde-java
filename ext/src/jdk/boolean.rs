@@ -1,7 +1,7 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Adapter, Class, Field, JavaDeserializable, JavaFieldsDeserializable, JavaObject, JavaReadable,
-    JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Class, CustomReader, CustomWriter, Field, JavaDeserializable, JavaFieldsDeserializable,
+    JavaObject, JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
 };
 use std::{fmt, io};
 
@@ -39,7 +39,7 @@ impl From<&bool> for Boolean {
     }
 }
 
-impl Adapter for Boolean {
+impl CustomWriter for Boolean {
     type Target = bool;
 
     fn serialize_with(
@@ -48,6 +48,10 @@ impl Adapter for Boolean {
     ) -> io::Result<()> {
         Boolean::from(input).write_to(w)
     }
+}
+
+impl CustomReader for Boolean {
+    type Target = bool;
 
     fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         Boolean::read_from(r).map(|it| it.0)

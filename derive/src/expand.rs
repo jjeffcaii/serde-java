@@ -87,7 +87,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             .clone()
             .unwrap_or_else(|| ident.to_string().trim_start_matches("r#").to_string());
         // An adapted field gets its Java type from the explicit signature.
-        let (ser, is_primitive, method) = match fa.with {
+        let (ser, is_primitive, method) = match fa.ser_with.or(fa.with) {
             Some(path) => {
                 let sig = fa.signature.as_deref().expect("validated by parse_field");
                 let is_option = ty::peel_option(&f.ty).is_some();
@@ -181,7 +181,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     quote!(
                         match &#access {
                             ::std::option::Option::Some(__v) => {
-                                use ::serde_java::Adapter as _;
+                                use ::serde_java::CustomWriter as _;
                                 #path::serialize_with(__v, w)?;
                             }
                             ::std::option::Option::None => {
@@ -191,7 +191,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     )
                 } else {
                     quote!({
-                        use ::serde_java::Adapter as _;
+                        use ::serde_java::CustomWriter as _;
                         #path::serialize_with(&#access, w)?;
                     })
                 });

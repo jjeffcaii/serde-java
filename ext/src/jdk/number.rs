@@ -1,7 +1,8 @@
 use serde_java::__private::once_cell::sync::Lazy;
 use serde_java::{
-    Adapter, Class, Extends, ExtendsLayout, Field, JavaDeserializable, JavaFieldsDeserializable,
-    JavaObject, JavaReadable, JavaSerializable, JavaWriteable, ObjectReader, ObjectWriter, Reader,
+    Class, CustomReader, CustomWriter, Extends, ExtendsLayout, Field, JavaDeserializable,
+    JavaFieldsDeserializable, JavaObject, JavaReadable, JavaSerializable, JavaWriteable,
+    ObjectReader, ObjectWriter, Reader,
 };
 use std::{fmt, io};
 
@@ -136,8 +137,7 @@ macro_rules! define_number {
             }
         }
 
-        impl Adapter for $name {
-
+        impl CustomWriter for $name {
             type Target = $prim;
 
             fn serialize_with(
@@ -146,6 +146,10 @@ macro_rules! define_number {
             ) -> io::Result<()> {
                 Self::from(input).write_to(w)
             }
+        }
+
+        impl CustomReader for $name {
+            type Target = $prim;
 
             fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
                 Self::read_from(r).map(|it| it.into())

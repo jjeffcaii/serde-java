@@ -489,11 +489,11 @@ fn test_derive_raw_identifier_field_name() {
     assert_eq!(vec!["final", "type"], names);
 }
 
-// ---- with = "..." (custom Adapter) ----
+// ---- with = "..." (custom field adapter) ----
 
 struct StringArray;
 
-impl Adapter for StringArray {
+impl CustomWriter for StringArray {
     type Target = Vec<String>;
 
     fn serialize_with(
@@ -502,6 +502,10 @@ impl Adapter for StringArray {
     ) -> io::Result<()> {
         input.write_to(w)
     }
+}
+
+impl CustomReader for StringArray {
+    type Target = Vec<String>;
 
     fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
         r.read_all()
@@ -567,6 +571,94 @@ fn test_derive_with_adapter_declares_signature() {
         .collect();
     // `with` fields are always in the object group, so the declared signature is what orders them
     assert_eq!(vec!["I", "[Ljava/lang/String;"], sigs);
+}
+
+struct StringArrayWriter;
+
+impl CustomWriter for StringArrayWriter {
+    type Target = Vec<String>;
+
+    fn serialize_with(
+        input: &Self::Target,
+        w: &mut ObjectWriter<&mut dyn io::Write>,
+    ) -> io::Result<()> {
+        input.write_to(w)
+    }
+}
+
+struct StringArrayReader;
+
+impl CustomReader for StringArrayReader {
+    type Target = Vec<String>;
+
+    fn deserialize_from<R: io::Read>(r: &mut ObjectReader<R>) -> io::Result<Self::Target> {
+        r.read_all()
+    }
+}
+
+#[test]
+fn test_derive_with_directional_adapters() {
+    #[derive(JavaSerialize)]
+    #[java(class = "com.example.OptionalTags", serial_version_uid = 12)]
+    struct WriteTags {
+        #[java(signature = "[Ljava/lang/String;", ser_with = "StringArrayWriter")]
+        tags: Option<Vec<String>>,
+    }
+
+    #[derive(Clone, JavaDeserialize)]
+    #[java(class = "com.example.OptionalTags", serial_version_uid = 12)]
+    struct ReadOnlyTags {
+        #[java(signature = "[Ljava/lang/String;", de_with = "StringArrayReader")]
+        tags: Option<Vec<String>>,
+    }
+
+    impl JavaObject for ReadOnlyTags {
+        fn class() -> Class {
+            WriteTags::class()
+        }
+    }
+
+    for tags in [Some(vec!["a".to_owned()]), None] {
+        let bytes = WriteTags { tags: tags.clone() }.to_bytes().unwrap();
+        assert_eq!(tags, ReadOnlyTags::from_bytes(&bytes).unwrap().tags);
+    }
+}
+
+#[test]
+fn test_derive_directional_adapters_take_precedence_over_with() {
+    #[derive(Clone, Debug, PartialEq, JavaSerialize, JavaDeserialize)]
+    #[java(class = "com.example.SplitAdapters", serial_version_uid = 1)]
+    struct SplitAdapters {
+        #[java(
+            signature = "[Ljava/lang/String;",
+            ser_with = "StringArrayWriter",
+            with = "StringArrayReader"
+        )]
+        custom_write: Vec<String>,
+        #[java(
+            signature = "[Ljava/lang/String;",
+            with = "StringArrayWriter",
+            de_with = "StringArrayReader"
+        )]
+        custom_read: Vec<String>,
+        #[java(
+            signature = "[Ljava/lang/String;",
+            de_with = "StringArrayReader",
+            with = "UnusedAdapter",
+            ser_with = "StringArrayWriter"
+        )]
+        custom_both: Option<Vec<String>>,
+    }
+
+    let value = SplitAdapters {
+        custom_write: vec!["write".to_owned()],
+        custom_read: vec!["read".to_owned()],
+        custom_both: Some(vec!["both".to_owned()]),
+    };
+    assert_eq!(
+        value,
+        SplitAdapters::from_bytes(&value.to_bytes().unwrap()).unwrap()
+    );
 }
 
 // ---- with = "..." combined with Option<T> ----

@@ -19,15 +19,15 @@ Rust에서 `java.io.ObjectInputStream`으로 읽을 수 있는 스트림을 쓰�
 
 | Crate | 워크스페이스 버전 |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # 선택 사항: 내장 JDK 타입 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 Rust 2024 에디션을 지원하는 툴체인이 필요합니다. `JavaSerialize`와 `JavaDeserialize`는 기본으로 활성화되는 `derive` 기능에서 제공합니다. 트레이트를 직접 구현할 때는 `default-features = false`를 지정할 수 있습니다.
@@ -174,7 +174,7 @@ let demo = Demo::read_from(&mut reader)?;
 - `#[java(rename = "...")]`는 Java 쪽 필드 이름과 정렬 위치를 바꿉니다.
 - `#[java(skip)]`은 디스크립터와 스트림에서 필드를 생략합니다. 읽을 때는 `Default`로 초기화합니다.
 - `#[java(signature = "...")]`는 객체나 배열 필드에 선언된 Java 타입의 디스크립터를 지정합니다.
-- `#[java(with = "path::to::Adapter")]`는 두 derive 매크로에서 사용할 `serde_java::Adapter` 구현 타입을 지정합니다. `signature`도 명시해야 합니다. 어댑터를 쓰는 필드는 객체 및 배열 필드와 같은 그룹에서 정렬합니다.
+- `#[java(with = "path::to::Adapter")]`는 기본 어댑터 타입을 지정합니다. 쓰기에는 `CustomWriter`를, 읽기에는 `CustomReader`를 사용합니다. `signature`도 명시해야 합니다. 어댑터를 쓰는 필드는 객체 및 배열 필드와 같은 그룹에서 정렬합니다.
 
 두 매크로 모두 이름이 있는 필드를 가진 구조체를 지원합니다. `JavaSerialize`는 빌린 문자열과 지원되는 배열 슬라이스에 수명 매개변수를 사용할 수 있습니다. `JavaDeserialize`는 소유된 필드가 필요하며 구조체에 제네릭 매개변수를 허용하지 않습니다. 기본 필드 타입은 [타입 대응표](#타입-대응표)를 참고하세요.
 
@@ -352,9 +352,9 @@ fn main() -> std::io::Result<()> {
 
 `signature`는 Java 필드에 선언된 `List<String>`에 대응합니다. 스트림에서 null이 아닌 값에는 구체 타입인 `java.util.ArrayList`의 디스크립터가 붙습니다. 어댑터는 빌린 래퍼를 쓰고 `ArrayListOwned`로 읽어 `Vec<String>`을 반환합니다. 구체 값이 `java.util.LinkedList`라면 `LinkedList` 어댑터를 사용합니다.
 
-사용자 정의 어댑터는 `with`가 지정하는 타입에 `serde_java::Adapter`를 구현합니다. `Adapter::Target`은 Rust 필드 타입으로 지정하고, `Option<T>` 필드라면 `T`로 지정합니다. `JavaSerialize`는 빌린 값을 `serialize_with`에 전달하고, `JavaDeserialize`는 `deserialize_from`에서 값을 받습니다. 두 메서드 모두 현재 스트림을 처리합니다. null을 허용하는 필드의 Java `null`은 derive 매크로가 처리하며, 값이 있을 때 어댑터를 호출합니다.
+사용자 정의 어댑터는 `with`가 지정하는 타입에 쓰기용 `serde_java::CustomWriter`와 읽기용 `serde_java::CustomReader`를 구현합니다. 각 트레이트의 `Target`은 Rust 필드 타입으로 지정하고, `Option<T>` 필드라면 `T`로 지정합니다. `JavaSerialize`는 빌린 값을 `serialize_with`에 전달하고, `JavaDeserialize`는 `deserialize_from`에서 값을 받습니다. 두 메서드 모두 현재 스트림을 처리합니다. null을 허용하는 필드의 Java `null`은 derive 매크로가 처리하며, 값이 있을 때 어댑터를 호출합니다.
 
-`HashMap` 어댑터는 쓰기만 지원합니다. 메서드 시그니처는 [Adapter 트레이트](src/adapter.rs)를 참고하세요.
+메서드 시그니처는 [어댑터 트레이트](src/custom.rs)를 참고하세요.
 
 ### Throwable
 

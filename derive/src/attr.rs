@@ -10,8 +10,9 @@ pub struct FieldAttr {
     pub rename: Option<String>,
     pub skip: bool,
     pub signature: Option<String>,
-    /// Set by `#[java(with = "...")]`: a type implementing `serde_java::Adapter`.
     pub with: Option<Path>,
+    pub ser_with: Option<Path>,
+    pub de_with: Option<Path>,
 }
 
 pub fn parse_container(attrs: &[Attribute], span: proc_macro2::Span) -> syn::Result<ContainerAttr> {
@@ -63,6 +64,8 @@ pub fn parse_field(field: &Field) -> syn::Result<FieldAttr> {
         skip: false,
         signature: None,
         with: None,
+        ser_with: None,
+        de_with: None,
     };
 
     for attr in field.attrs.iter().filter(|a| a.path().is_ident("java")) {
@@ -91,25 +94,39 @@ pub fn parse_field(field: &Field) -> syn::Result<FieldAttr> {
                 // Spans point inside the literal, so a malformed path is reported there.
                 out.with = Some(s.parse()?);
                 Ok(())
+            } else if meta.path.is_ident("ser_with") {
+                let s: LitStr = meta.value()?.parse()?;
+                out.ser_with = Some(s.parse()?);
+                Ok(())
+            } else if meta.path.is_ident("de_with") {
+                let s: LitStr = meta.value()?.parse()?;
+                out.de_with = Some(s.parse()?);
+                Ok(())
             } else {
                 Err(meta.error(
-                    "unknown `java` field attribute; expected `rename`, `skip`, `signature` or \
-                     `with`",
+                    "unknown `java` field attribute; expected `rename`, `skip`, `signature`, \
+                     `with`, `ser_with` or `de_with`",
                 ))
             }
         })?;
     }
 
-    if let Some(path) = out
-        .with
-        .as_ref()
-        .filter(|_| !out.skip && out.signature.is_none())
-    {
-        return Err(syn::Error::new(
-            path.span(),
-            "`with` requires an explicit `#[java(signature = \"...\")]`: the Java \
-             field type cannot be derived from the adapter",
-        ));
+    if !out.skip && out.signature.is_none() {
+        for (name, path) in [
+            ("with", &out.with),
+            ("ser_with", &out.ser_with),
+            ("de_with", &out.de_with),
+        ] {
+            if let Some(path) = path {
+                return Err(syn::Error::new(
+                    path.span(),
+                    format!(
+                        "`{name}` requires an explicit `#[java(signature = \"...\")]`: the Java \
+                         field type cannot be derived from the adapter"
+                    ),
+                ));
+            }
+        }
     }
 
     Ok(out)

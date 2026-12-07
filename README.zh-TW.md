@@ -19,15 +19,15 @@ Rust 程式可以寫出供 `java.io.ObjectInputStream` 讀取的串流，也可�
 
 | Crate | 工作區版本 |
 | --- | --- |
-| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.10 |
-| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.10 |
+| [`serde-java`](https://crates.io/crates/serde-java) | 0.0.11 |
+| [`serde-java-ext`](https://crates.io/crates/serde-java-ext) | 0.0.11 |
 
 ```toml
 [dependencies]
-serde-java = "0.0.10"
+serde-java = "0.0.11"
 
 # 可選：內建 JDK 型別 (java.lang.Integer, java.util.ArrayList, …)
-serde-java-ext = "0.0.10"
+serde-java-ext = "0.0.11"
 ```
 
 需要支援 Rust 2024 edition 的工具鏈。
@@ -176,7 +176,7 @@ let demo = Demo::read_from(&mut reader)?;
 - `#[java(rename = "...")]` 更改 Java 端的欄位名，也會影響其排序位置。
 - `#[java(skip)]` 從描述元和串流中省略該欄位。讀取時使用 `Default` 初始化。
 - `#[java(signature = "...")]` 指定物件或陣列欄位的 Java 型別描述元。
-- `#[java(with = "path::to::Adapter")]` 為兩個衍生巨集指定實作了 `serde_java::Adapter` 的型別。需要同時指定 `signature`。使用轉接器的欄位與物件和陣列欄位一起排序。參見[在欄位中使用轉接器](#在欄位中使用轉接器)。
+- `#[java(with = "path::to::Adapter")]` 指定預設轉接器型別，寫入使用 `CustomWriter`，讀取使用 `CustomReader`。需要同時指定 `signature`。使用轉接器的欄位與物件和陣列欄位一起排序。參見[在欄位中使用轉接器](#在欄位中使用轉接器)。
 
 兩個衍生巨集都接受帶命名欄位的結構體。對於借用的字串和受支援的陣列切片，`JavaSerialize` 也接受生命週期參數。`JavaDeserialize` 要求欄位擁有所有權，且結構體沒有泛型參數。內建的欄位型別見[型別對應](#型別對應)。
 
@@ -358,9 +358,9 @@ fn main() -> std::io::Result<()> {
 
 `signature` 對應 Java 欄位宣告的型別 `List<String>`。串流中的非空值帶有具體的 `java.util.ArrayList` 描述元。轉接器寫入借用版封裝，並透過 `ArrayListOwned` 讀取並傳回 `Vec<String>`。實際值為 `java.util.LinkedList` 時，使用 `LinkedList` 轉接器。
 
-要自訂轉接器，請為 `with` 指定的型別實作 `serde_java::Adapter`。將 `Adapter::Target` 設為 Rust 欄位型別。如果欄位型別為 `Option<T>`，則設成 `T`。`JavaSerialize` 將借用的值傳給 `serialize_with`，`JavaDeserialize` 調用 `deserialize_from` 取得值。兩個方法都直接操作目前的串流。對於可為空的欄位，衍生巨集會處理 Java `null`，只對非空值調用轉接器。
+要自訂轉接器，請為 `with` 指定的型別實作寫入所需的 `serde_java::CustomWriter` 和讀取所需的 `serde_java::CustomReader`。將各 trait 的 `Target` 設為 Rust 欄位型別。如果欄位型別為 `Option<T>`，則設成 `T`。`JavaSerialize` 將借用的值傳給 `serialize_with`，`JavaDeserialize` 調用 `deserialize_from` 取得值。兩個方法都直接操作目前的串流。對於可為空的欄位，衍生巨集會處理 Java `null`，只對非空值調用轉接器。
 
-`HashMap` 轉接器僅支援寫入。方法簽名見 [Adapter trait](src/adapter.rs)。
+方法簽名見[轉接器 trait](src/custom.rs)。
 
 ### Throwable
 

@@ -587,7 +587,7 @@ mod tests {
         where
             R: io::Read,
         {
-            Ok(r.read()?)
+            r.read()
         }
     }
 
